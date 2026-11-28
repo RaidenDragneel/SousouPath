@@ -1,6 +1,6 @@
 local ADDON, OFA = ...
 local R, QL = OFA.Router, OFA.QuestList
-local G = { snap = nil, browse = 0, dismissed = {} }
+local G = { snap = nil, dismissed = {} }
 OFA.Guide = G
 
 local SAME_PLACE_YD = 300
@@ -106,10 +106,9 @@ function G.Update(ctx, plan)
   else
     G.snap = nil
   end
-  G.browse = 0
 end
 
--- browsable stops: 0 = current stop, then the next ones in the plan (excluding those at the same place)
+-- the stops: the one you are on, then the next ones of the route (excluding those at the same place)
 function G.List()
   local list = {}
   if G.snap then list[1] = G.snap end
@@ -119,21 +118,15 @@ function G.List()
   return list
 end
 
+-- the stop shown in the box: always the one you are on
 function G.Shown()
   local list = G.List()
-  local i = math.max(1, math.min(#list, G.browse + 1))
-  return list[i], i, #list
+  return list[1], 1, #list
 end
 
-function G.Browse(delta)
-  local n = #G.List()
-  G.browse = math.max(0, math.min(n - 1, G.browse + delta))
-end
-
--- the next stop after the one shown ("Then: ...")
+-- the next stop ("Next: ...")
 function G.Next()
-  local list = G.List()
-  return list[(G.browse + 1) + 1]
+  return G.List()[2]
 end
 
 ---------------------------------------------------------------- "while you're here" and turn-ins elsewhere

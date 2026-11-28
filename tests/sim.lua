@@ -5,7 +5,7 @@ local order = {
 }
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
-for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua" }) do
+for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua" }) do
   order[#order + 1] = f
 end
 for _, f in ipairs(order) do
@@ -305,7 +305,8 @@ do
   local stops = OFA.QuestList.Stops(ctxN, planN)
   check(#stops >= 1 and stops[1].title and stops[1].n == 1, "stops missing")
   for _, st in ipairs(stops) do if st.class == "obj" then for _, it in ipairs(st.items) do check(it.b == st.b, "objective stop with mixed bundles") end end end
-  for _, st in ipairs(stops) do if st.class == "npc" then for _, it in ipairs(st.items) do check(it.who == st.who or not it.who, "NPC stop with several NPCs") end end end
+  -- one NPC per stop, or NPCs standing together (within 12 yd: they share the stop)
+  for _, st in ipairs(stops) do if st.class == "npc" then for _, it in ipairs(st.items) do check(it.who == st.who or not it.who or OFA.Router.dist(st, it) <= 12, "NPC stop with NPCs apart") end end end
   local zones = OFA.QuestList.ByZone(rows, extra)
   local lastRank = {}
   local rank = { ready = 1, doing = 2, todo = 3 }
@@ -389,10 +390,9 @@ do
   -- while you're here: Balance of Nature objectives nearby and the A Good Friend turn-in not nearby
   local near = G.Nearby(c2, c2.pos)
   print(string.format("while you're here: %d", #near))
-  -- browse stops
-  local _, i, tot = G.Shown()
-  G.Browse(1); local nxt, i2 = G.Shown(); G.Browse(-5)
-  check(tot >= 2 and i2 == 2 and nxt, "browse stops")
+  -- the next stop of the route
+  local _, _, tot = G.Shown()
+  check(tot >= 2 and G.Next() and G.Next() ~= G.Shown(), "next stop")
   -- services: innkeeper and class trainer nearest to Dolanaar
   c2.classID = 11
   local inn = G.NearestService("innkeeper", c2, c2.pos)
@@ -538,6 +538,8 @@ do
   print(string.format("preview: level %d, ~%.0f h, %d quests, %d dungeons, %d zones, first: %s | %.1f s",
     sm.toLevel, sm.hours, sm.quests, sm.dungeons, #sm.zones, table.concat(sm.firstStops, " > "), os.clock() - t0))
   check(sm.reached, "preview must reach the cap")
+  -- guard against a slower optimizer: the human route 1-60 took ~164 h before the second pass, ~138 h with it
+  check(sm.hours < 150, string.format("human route 1-60 got slower: %.1f h", sm.hours))
   check(sm.quests > 500 and sm.dungeons > 5 and #sm.zones >= 8, "preview totals")
   check(sm.zones[1].name == "Elwynn Forest", "first zone of a human: Elwynn")
   for i = 2, #sm.zones do check(sm.zones[i].from >= sm.zones[i - 1].from, "path sorted by level") end
@@ -635,21 +637,76 @@ do
   check(back > 0 and back <= 15, "and turned in before leaving the area (step " .. back .. ")")
 end
 
--- clear the area before leaving: 300 yd from Elegael, with turn-ins waiting far south, his 3 quests come first
+-- Skyborne route on Zephras Isle (built and optimized like in game): Elegael Thornpaw's 3 quests are done in ONE
+-- visit (picked up, done and turned in without leaving the area), not split in two trips
 do
-  local R = OFA.Router
-  local c = makeCtx({ level = 10, raceBit = 2 ^ 32, faction = "A", classBit = 2 ^ 7, pos = { z = 16593, x = 57.3, y = 30.7 },
-    zones = { [16593] = true } })
-  for _, q in ipairs(R.all) do
-    if q.P and q.P.z == 16593 and (q.lvl or 0) <= 9 then c.completed[q.id] = true end
+  local c = makeCtx({ level = 1, raceBit = 2 ^ 32, faction = "A", classBit = 2 ^ 7, pos = { z = 16593, x = 42.8, y = 23.4 },
+    zones = { [16593] = true, [40] = true, [44] = true, [10] = true } })
+  c.autoZones = true
+  local st = OFA.Sim.New(c)
+  while not OFA.Sim.Advance(st) do end
+  local first, last
+  for k, r in ipairs(st.steps) do
+    if r[2] == 94485 or r[2] == 94486 or r[2] == 94487 then first = first or k; last = k end
   end
-  c.completed[94484] = true
-  for _, id in ipairs({ 93317, 93797, 92679 }) do c.completed[id] = nil; c.active[id] = { complete = false } end
-  for _, id in ipairs({ 94896, 94897 }) do c.completed[id] = nil; c.active[id] = { complete = true } end
-  local plan = R.Plan(c, 30)
-  local pos = {}
-  for k, st in ipairs(plan.steps) do if st.kind == "pickup" and (st.q == 94485 or st.q == 94486 or st.q == 94487) then pos[#pos + 1] = k end end
-  check(#pos == 3 and pos[3] <= 5, "the quests 300 yd away come before the trip south (steps " .. table.concat(pos, ",") .. ")")
+  local away = 0
+  for k = first or 1, last or 0 do
+    local r = st.steps[k]
+    if r[3] ~= 16593 or math.sqrt((r[4] - 61.7) ^ 2 + (r[5] - 39.2) ^ 2) * 35 > 500 then away = away + 1 end
+  end
+  check(first and away == 0, "Elegael's quests in one visit (" .. away .. " steps away in between)")
+  check(st.seconds <= st.planSeconds, "second pass not slower on Zephras Isle")
+end
+
+-- dungeons: official Forever level ranges, and none inside the other faction's capital
+do
+  local D = OFA.DungeonById
+  check(D.thehallofthane.rec[1] == 13 and D.thehallofthane.rec[2] == 18, "Hall of Thanes 13-18")
+  check(D.ruinsoflordaer.rec[1] == 15 and D.ruinsoflordaer.rec[2] == 20, "Ruins of Lordaeron 15-20")
+  local function ids(fac)
+    local c = makeCtx({ level = 20, faction = fac, raceBit = fac == "A" and 1 or 2 })
+    local t = {}
+    for _, a in ipairs(OFA.Advisor.All(c)) do t[a.dungeon.id] = true end
+    return t
+  end
+  local A, H = ids("A"), ids("H")
+  check(not A.ragefirechasm and not A.ruinsoflordaer and A.thehallofthane and A.thestockade, "Alliance dungeon list")
+  check(not H.thehallofthane and not H.thestockade and H.ragefirechasm and H.ruinsoflordaer, "Horde dungeon list")
+  check(A.wailingcaverns and H.wailingcaverns and A.thedeadmines and H.thedeadmines, "open-world dungeons for both")
+end
+
+-- second pass: the reordered route is valid (order, chains, level, quest log) and not slower than the planned one
+do
+  local c = makeCtx({ level = 1, pos = { z = 12, x = 48, y = 42 }, zones = OFA.ZonePicker.Path(1, "A") })
+  c.autoZones = true
+  local st = OFA.Sim.New(c)
+  while not OFA.Sim.Advance(st) do end
+  check(st.planSeconds and st.seconds <= st.planSeconds, "optimized route not slower")
+  local picked, objd, turned, log, peak, lv, xp = {}, {}, {}, 0, 0, 1, 0
+  local turnedBy = {}
+  for _, r in ipairs(st.steps) do if r[1] == "turnin" then turnedBy[r[2]] = true end end
+  local errs = 0
+  local function preOk(p) return turned[p] or not turnedBy[p] end
+  for _, r in ipairs(st.steps) do
+    local q = OFA.Data.quests[r[2] or 0]
+    if r[1] == "pickup" then
+      if q.min and q.min > lv then errs = errs + 1 end
+      if q.pre then local any = false; for _, p in ipairs(q.pre) do if preOk(p) then any = true end end; if not any then errs = errs + 1 end end
+      if q.preAll then for _, p in ipairs(q.preAll) do if not preOk(p) then errs = errs + 1 end end end
+      picked[r[2]] = true; log = log + 1; if log > peak then peak = log end
+    elseif r[1] == "objective" then
+      if not picked[r[2]] then errs = errs + 1 end
+      objd[r[2]] = true
+    elseif r[1] == "turnin" then
+      if not picked[r[2]] then errs = errs + 1 end
+      turned[r[2]] = true; log = log - 1
+      xp = xp + (r[9] or 0)
+      while lv < 60 and xp >= OFA.XP.toNext[lv] do xp = xp - OFA.XP.toNext[lv]; lv = lv + 1 end
+    end
+  end
+  check(errs == 0, "optimized route breaks quest order, chains or levels: " .. errs)
+  check(peak <= 20, "optimized route goes over the quest log limit: " .. peak)
+  print(string.format("second pass: %.1f h -> %.1f h, %d steps, log peak %d", st.planSeconds / 3600, st.seconds / 3600, #st.steps, peak))
 end
 
 if fails > 0 then error(fails .. " checks failed") end

@@ -1,4 +1,4 @@
-# SousouPath v1.0.5 - leveling route for WoW: Forever
+# SousouPath v1.0.6 - leveling route for WoW: Forever
 
 Pick the zones you want to level in, from 1 to 60: SousouPath builds the best route (XP/time) **once**, saves it, and
 you follow it like a written guide. No modes: **class** quests and **dungeons** are part of the route by default, even
@@ -26,6 +26,8 @@ for a Skyborne) the wizard warns you: the trip is long and some quests there are
   change after every quest. It is rebuilt only when: you change zones or route options, you skip a stop, the next
   quest is not offered to you, your level is 3+ levels away from what the route expected, or you press
   **Recalculate route** (window) / `/sp replan`. Quests unlocked by reputation and dungeon chains are already in it.
+- **Second optimization pass**: when the route is built, its stops and whole excursions are reordered to cut the
+  back and forth (quest order, chains, levels and the quest log limit are kept). Routes are 13-17% shorter.
 - **Clear the area before leaving**: quests offered where you stand are picked up at once, and the quests near you
   are done before a far trip when they yield almost as much (no walking away and coming back).
 - **Hubs**: at a place with many quests it picks them **all up together**, then does the objectives in the
@@ -81,6 +83,11 @@ The box shows **one step at a time**, like a guide: one NPC, or one area with it
 **Lightweight** (measured in Lua 5.1): arrow 0.002 ms per update (30/s), box 0.05 ms (1/s), a kill or a looted item
 0.09 ms (only counters are refreshed), route recompute ~20-60 ms and **only** when you pick up, complete or turn in a
 quest, level up or change zone. No background work the rest of the time.
+
+## Quest item button
+Next to the box: when the step you are on needs an item to be used (a net, a swatter, a totem...), click it there
+instead of opening your bags. Only items you have with a "Use:" effect. As the game requires, it changes only out of
+combat. Option: "Quest item button".
 
 ## Window (`/sp`)
 - **Route**, two views (in the sidebar): **Stops** = the numbered itinerary (place to reach and what to do there:

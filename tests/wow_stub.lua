@@ -25,6 +25,8 @@ local function newObj(kind)
   o.IsShown = function(self) return self.shown end
   o.SetText = function(self, t) self.text = t end
   o.GetText = function(self) return self.text end
+  o.SetAttribute = function(self, k, v) self.attrs = self.attrs or {}; self.attrs[k] = v end
+  o.GetAttribute = function(self, k) return self.attrs and self.attrs[k] end
   o.SetHeight = function(self, h) self.height = h end
   o.GetHeight = function(self) return self.height or 0 end
   o.GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end
@@ -63,7 +65,7 @@ Settings = { RegisterCanvasLayoutCategory = function(p, n) STATE_CAT = p; return
 function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
 
 STATE = { level = 5, xp = 100, xpMax = 2800, mapID = 1429, x = 0.48, y = 0.42, completed = {}, log = {}, facing = 0.5 }
-function UnitName() return 'Matteo' end
+function UnitName() return 'Tester' end
 function UnitLevel() return STATE.level end
 function UnitXP() return STATE.xp end
 function UnitXPMax() return STATE.xpMax end
@@ -104,6 +106,12 @@ C_QuestLog = {
   IsComplete = function(id) for _, e in ipairs(STATE.log) do if e.questID == id then return e.done end end return false end,
 }
 C_Timer = { After = function(_, fn) fn() end }
+
+-- bags, item "Use:" effects and combat, driven by STATE
+function GetItemCount(id) return (STATE.items and STATE.items[id]) or 0 end
+function GetItemSpell(id) return STATE.useSpell and STATE.useSpell[id] end
+function GetItemIcon(id) return 134400 end
+function InCombatLockdown() return STATE.combat and true or false end
 
 function FIRE(event, ...)
   for _, f in ipairs(frames) do

@@ -214,3 +214,12 @@ function QL.ByZone(rows, extra)
   end
   return order
 end
+
+-- verb for a quest's objectives (route list, tooltips): what you actually do there, not a generic "Complete"
+local OBJ_VERB = { kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" }
+function QL.ObjectiveVerb(q)
+  local o = q and q.o and q.o[1]
+  if not o then return "Do" end
+  if o.buy then return "Buy" end
+  return OBJ_VERB[o.t] or "Do"
+end

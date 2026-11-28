@@ -9,6 +9,7 @@ local DEFAULTS = {
   allowElite = false,
   waypoint = false,                   -- Blizzard map pin on the current step (off: the arrow + radar guide you)
   arrow = true,
+  useItem = true,                     -- button next to the box to use the quest item of the current step
   shown = true,
   locked = false,                     -- prevents dragging the box and the arrow
   minimap = { hide = false, angle = 215 },

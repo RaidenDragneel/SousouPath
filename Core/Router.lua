@@ -280,6 +280,7 @@ function R.eligible(q, ctx, sim, opts)
     end
     if not any then return false end
   end
+  if q.inst and OFA.Advisor and not OFA.Advisor.OpenTo(OFA.DungeonById[q.inst], ctx.faction) then return false end
   if q.inst and not opts.ignoreDungeon then
     if ctx.dungeons == false then return false end
     local d = OFA.DungeonById[q.inst]
@@ -314,8 +315,11 @@ local function isBreadcrumb(q)
   return q.P.z ~= q.F.z or pdist(q.P, q.F) > BREAD_YD
 end
 
+-- extra: quests one level above the usual limit. They never start a group (a trip is not made for them), but
+-- they join a group in their own area: so the quests of one place are done in one visit, not two.
 local function collect(ctx, sim)
   local out = {}
+  local overExtra = sim.relax == 0 and { maxOver = ctx.profile.maxOver + 1 } or nil
   for _, q in ipairs(R.all) do
     if not ctx.ignored[q.id] then
       local a = sim.active[q.id]
@@ -323,6 +327,8 @@ local function collect(ctx, sim)
         out[#out + 1] = { q = q, state = a.complete and "ready" or "active" }
       elseif R.eligible(q, ctx, sim) then
         out[#out + 1] = { q = q, state = "avail" }
+      elseif overExtra and R.eligible(q, ctx, sim, overExtra) then
+        out[#out + 1] = { q = q, state = "avail", extra = true }
       end
     end
   end
@@ -853,9 +859,12 @@ function R.Plan(ctx, maxSteps)
       -- a breadcrumb does not start a group by itself: it rides along with the group around its turn-in.
       -- Exception: one that unlocks quests (chain opener), otherwise what it opens would never become available.
       local crumb = c.state == "avail" and isBreadcrumb(c.q) and not OFA.Followups[c.q.id]
-      if c.ok and not crumb then seeds[#seeds + 1] = c end
+      if c.ok and not crumb and not c.extra then seeds[#seeds + 1] = c end
     end
-    if #seeds == 0 then seeds = cands end
+    if #seeds == 0 then
+      for _, c in ipairs(cands) do if not c.extra then seeds[#seeds + 1] = c end end
+      if #seeds == 0 then seeds = cands end
+    end
     table.sort(seeds, function(a, b)
       if a.score ~= b.score then return a.score > b.score end
       return a.q.id < b.q.id
@@ -914,8 +923,8 @@ function R.Plan(ctx, maxSteps)
       if not bestScore or sc > bestScore then bestE, bestBatch, bestScore, bestHome = e, batch, sc, home end
       if here and home == here and (not inScore or sc > inScore) then inE, inBatch, inScore = e, batch, sc end
       local first = e.seq and e.seq[1]
-      if sim.pos and first and first.pt.z == sim.pos.z and pdist(sim.pos, first.pt) <= LOCAL_YD
-         and (not locScore or sc > locScore) then locE, locBatch, locScore, locHome = e, batch, sc, home end
+      local isLocal = sim.pos and first and first.pt.z == sim.pos.z and pdist(sim.pos, first.pt) <= LOCAL_YD
+      if isLocal and (not locScore or sc > locScore) then locE, locBatch, locScore, locHome = e, batch, sc, home end
       end
     end
     if ctx.dungeons ~= false then

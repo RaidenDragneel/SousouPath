@@ -204,7 +204,11 @@ local function buildSummary(p)
     ui.simT = (ui.simT or 0) + el
     if not ui.sim.done then OFA.Sim.Advance(ui.sim) end
     local sm = OFA.Sim.Summary(ui.sim)
-    ui.loadInfo:SetText(string.format("level %d  \194\183  %d quests  \194\183  %d dungeons", ui.sim.ctx.level, sm.quests, sm.dungeons))
+    if ui.sim.planned and not ui.sim.done then
+      ui.loadInfo:SetText(string.format("%d quests  \194\183  shortening the trips...", sm.quests))
+    else
+      ui.loadInfo:SetText(string.format("level %d  \194\183  %d quests  \194\183  %d dungeons", ui.sim.ctx.level, sm.quests, sm.dungeons))
+    end
     local frac = math.max(0.02, math.min(1, sm.progress))
     ui.loadBar:Place(ui.load, "TOPLEFT", (PW - 320) / 2, -204, 320 * frac, 6)
     if ui.sim.done and ui.simT >= MIN_SPIN then

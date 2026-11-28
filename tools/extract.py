@@ -121,6 +121,9 @@ ERA_TO_FOREVER = {
 # Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands, City of Dalaran). Here only the game data
 # the file lacks (recommended levels and estimated minutes) for the Era dungeons; for the others they are
 # derived from their quests' levels.
+# official level ranges of the Forever-only dungeons (Blizzard): their quests alone give a wrong range
+FOREVER_LEVELS = {"thehallofthane": (13, 18), "ruinsoflordaer": (15, 20), "excavationsite": (24, 29), "cityofdalaran": (28, 33)}
+
 DUNGEON_META = {
     2437: ((13, 18), 25), 718: ((15, 25), 40), 1581: ((17, 24), 35), 209: ((22, 30), 35), 719: ((24, 32), 35),
     717: ((24, 30), 25), 721: ((26, 33), 50), 491: ((30, 38), 35), 796: ((34, 45), 45), 722: ((40, 48), 40),
@@ -655,7 +658,7 @@ def main():
         else:
             lo = max(1, min((r.get("min") or 1) for _, r in inst_q))
             hi = min(60, max((r.get("lvl") or lo) for _, r in inst_q) + 2)
-            rec, minutes = (lo, max(lo, hi)), DEFAULT_MINUTES
+            rec, minutes = FOREVER_LEVELS.get(d["id"], (lo, max(lo, hi))), DEFAULT_MINUTES
         verify = z in ERA_TO_FOREVER
         x, y = fwd(z, x, y)
         dl.append({"id": d["id"], "name": d["name"], "rec": list(rec), "minutes": minutes,

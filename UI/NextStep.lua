@@ -21,7 +21,7 @@ function UI.StepParts(s)
     p.action, p.quest, p.lvl, p.npc = L.take, s.name, s.qlvl, s.who
     p.extra = s.turn and L.deliver_to:format(s.turn) or nil
   elseif s.kind == "objective" then
-    p.action, p.quest, p.lvl = L.doit, s.name, s.qlvl
+    p.action, p.quest, p.lvl = OFA.QuestList.ObjectiveVerb(OFA.Data.quests[s.q or 0]), s.name, s.qlvl
     p.extra = (s.what and s.what ~= "") and s.what or nil
     if s.turn then
       local d = L.deliver_to:format(s.turn)
@@ -355,18 +355,29 @@ end
 local DUNGEON_LINES = 5
 local VERB = { kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" }
 -- the game text sometimes already starts with a verb ("Find Aamelia Windfield"): then no verb is added
-local OWN_VERB = { Find = 1, Talk = 1, Speak = 1, Use = 1, Kill = 1, Slay = 1, Collect = 1, Gather = 1, Free = 1,
+local OWN_VERB = { Carry = 1, Find = 1, Talk = 1, Speak = 1, Use = 1, Kill = 1, Slay = 1, Collect = 1, Gather = 1, Free = 1,
   Rescue = 1, Defeat = 1, Destroy = 1, Investigate = 1, Locate = 1, Explore = 1, Escort = 1, Protect = 1,
   Light = 1, Place = 1, Plant = 1, Read = 1, Search = 1, Visit = 1, Deliver = 1, Bring = 1, Listen = 1 }
 local function verbFor(ob)
   local first = (ob.text or ""):match("^(%a+)")
   if first and OWN_VERB[first] then return "" end
-  return (ob.buy and "Buy") or VERB[ob.t] or ""
+  if ob.buy then return "Buy" end
+  -- text from the game: it is already an instruction ("Carry Fillion to safety", "Bonfire lit"), except the two
+  -- plain forms "<creature> slain" (-> Kill) and "<item>" (-> Collect)
+  if ob.live then
+    if ob.t == "kill" then return ob.slain and "Kill" or "" end
+    if ob.t == "item" then return "Collect" end
+    return ""
+  end
+  return VERB[ob.t] or ""
 end
 local OBJ_ICON = { kill = "kill", item = "item", obj = "pin", trigger = "pin" }
 local OBJ_COLOR = { kill = Th.NPC, item = Th.ITEM, obj = Th.TEXT, trigger = Th.TEXT }
 
 -- objectives of a quest in progress: from the log (real text and counters) with the type taken from the database
+-- objective type as the game reports it (always right; the database order can differ from the game's)
+local LIVE_TYPE = { monster = "kill", item = "item", object = "obj", event = "trigger" }
+
 local function objectives(q, ctx)
   local act = ctx.active[q.id]
   local live = act and act.objectives
@@ -374,15 +385,28 @@ local function objectives(q, ctx)
   local n = math.max(live and #live or 0, #(q.o or {}))
   for i = 1, n do
     local o = q.o and q.o[i]
-    local t = o and o.t or "kill"
+    local t = (live and live[i] and LIVE_TYPE[live[i].type]) or (o and o.t) or "kill"
+    -- the database entry of the same type (spots, vendor), not just the one at the same position
+    if live and live[i] and o and o.t ~= t and q.o then
+      for _, oo in ipairs(q.o) do if oo.t == t then o = oo; break end end
+    end
     local text, cnt, st
     if live and live[i] then
       text, cnt, st = UI.ObjectiveLine(live[i])
     else
       text, cnt, st = (o and o.name) or "?", "", 0
     end
-    if t == "kill" then text = text:gsub("%s+slain$", ""):gsub("%s+killed$", "") end
-    out[#out + 1] = { t = t, text = text, cnt = cnt, done = st == 2, spots = o and o.p, c = o and o.c,
+    local slain = false
+    if t == "kill" then
+      local stripped = text:gsub("%s+slain$", ""):gsub("%s+killed$", "")
+      slain = stripped ~= text
+      text = stripped
+    end
+    -- best match in the database: the objective with the same name (spots on the map, vendor)
+    if live and live[i] and q.o then
+      for _, oo in ipairs(q.o) do if oo.name and oo.name == text then o = oo; break end end
+    end
+    out[#out + 1] = { t = t, text = text, cnt = cnt, done = st == 2, live = (live and live[i]) and true or nil, slain = slain, spots = o and o.p, c = o and o.c,
       buy = o and o.buy, vendor = o and o.vendor }
   end
   return out
@@ -443,7 +467,7 @@ function UI.Refresh()
     return
   end
   local pos = OFA.GetPlayerPos()
-  local stop, idx, total = G.Shown()
+  local stop, idx = G.Shown()
   local zoneN = stop and OFA.Zones[stop.z]
   do
     local S = Sk.Get()
@@ -453,7 +477,6 @@ function UI.Refresh()
     elseif zoneN and not S.upper and not S.titleFont then t = string.format("%s (%d-%d)", t, zoneN.min, zoneN.max) end
     f.title:SetText(t)
   end
-  f.counter:SetText(total > 0 and string.format("%d / %d", idx, total) or "0 / 0")
   local y = -2
 
   if not f.collapsed then
@@ -589,7 +612,7 @@ function UI.Refresh()
         end
       end
 
-      -- arrow: on the current objective of the stop (or on the browsed stop)
+      -- arrow: on the current objective of the stop
       local goalItem = current
       if not goalItem then
         for _, it in ipairs(stop.items) do if not G.ItemDone(it, ctx) then goalItem = it; break end end
@@ -752,6 +775,8 @@ function UI.Refresh()
   f.body:SetHeight(math.max(1, bodyH))
   f:SetHeight(34 + bodyH)
   if f.collapsed then f.body:Hide() else f.body:Show() end
+  -- quest item button next to the box: for the stop you are on (not the one you are browsing)
+  if OFA.UseItem then OFA.UseItem.Update(G.List()[1], plan, ctx) end
 end
 
 ---------------------------------------------------------------- "..." menu
@@ -847,7 +872,7 @@ function UI.Create()
   f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", function(self) if not (SousouPathDB and SousouPathDB.locked) then self:StartMoving() end end)
-  f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePos(self) end)
+  f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePos(self); if OFA.UseItem then OFA.UseItem.Follow() end end)
   -- frame pieces for every style; UI.ApplySkin shows the ones of the chosen style
   f.sk = {
     shadow = Sk.Slice(f, "BACKGROUND", -8, "shadow", 64, 24, 14),
@@ -877,24 +902,24 @@ function UI.Create()
   f.head.diamond:SetTexture(Sk.M("diamond"))
   f.head.diamond:SetSize(9, 9)
   f.head.diamond:SetPoint("CENTER", f.head, "BOTTOM", 0, 0)
-  f.counterPill = Sk.Pill(f.head, "ARTWORK")
   f.head.icon = f.head:CreateTexture(nil, "ARTWORK")
   f.head.icon:SetSize(11, 11)
   f.head.icon:SetPoint("LEFT", 9, 0)
   Th.SetIcon(f.head.icon, "chevron", Th.gold)
   f.title = fs(f.head, 11)
   f.title:SetPoint("LEFT", 26, 0)
-  f.title:SetWidth(W - 140)
+  f.title:SetWidth(W - 70)
   f.head:RegisterForDrag("LeftButton")
   f.head:SetScript("OnDragStart", function() if not (SousouPathDB and SousouPathDB.locked) then f:StartMoving() end end)
-  f.head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); savePos(f) end)
+  f.head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); savePos(f); if OFA.UseItem then OFA.UseItem.Follow() end end)
   f.head:SetScript("OnClick", function()
     f.collapsed = not f.collapsed
     if SousouPathDB then SousouPathDB.collapsed = f.collapsed end
     UI.Refresh()
   end)
 
-  -- navigation in the header bar: < n / N >  and the "..." menu (skip, marker, services, window)
+  -- the "..." menu in the header bar (skip, marker, services, window). No stop counter: the route is fixed and the
+  -- box always shows the stop you are on.
   f.more = iconButton(f.head, 22, function()
     if not menu then buildMenu() end
     if menu:IsShown() then menu:Hide() else
@@ -904,17 +929,8 @@ function UI.Create()
     end
   end, "...")
   f.more:SetPoint("RIGHT", -4, 0)
-  f.nextB = iconButton(f.head, 16, function() G.Browse(1); lastGoalKey = nil; UI.Refresh() end, ">")
-  f.nextB:SetPoint("RIGHT", f.more, "LEFT", -2, 0)
-  f.counter = fs(f.head, 10)
-  f.counter:SetPoint("RIGHT", f.nextB, "LEFT", -1, 0)
-  f.counter:SetWidth(42)
-  f.counter:SetJustifyH("CENTER")
-  f.counter:SetTextColor(Th.dim[1], Th.dim[2], Th.dim[3])
-  f.prev = iconButton(f.head, 16, function() G.Browse(-1); lastGoalKey = nil; UI.Refresh() end, "<")
-  f.prev:SetPoint("RIGHT", f.counter, "LEFT", -1, 0)
   local hl = f.head:GetFrameLevel()
-  if type(hl) == "number" then for _, b in ipairs({ f.more, f.nextB, f.prev }) do b:SetFrameLevel(hl + 2) end end
+  if type(hl) == "number" then f.more:SetFrameLevel(hl + 2) end
 
   f.body = CreateFrame("Frame", nil, f)
   f.body:SetPoint("TOPLEFT", 0, -34)
@@ -998,19 +1014,11 @@ function UI.ApplySkin()
   local tc = S.title
   f.title:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1)
   if f.title.SetShadowColor then f.title:SetShadowColor(0, 0, 0, S.titleFont and 1 or 0.6); f.title:SetShadowOffset(1, -1) end
-  Sk.Font(f.counter, 10)
-  if S.counterPill then
-    f.counterPill:Color({ 0.05, 0.07, 0.125, 1 })
-    f.counterPill:Place(f.head, "TOPRIGHT", -112, -6, 82, 16)
-    f.counterPill:Show()
-  else
-    f.counterPill:Hide()
-  end
   UI.Refresh()
 end
 
 function UI.Show() UI.Create(); f:Show(); if SousouPathDB then SousouPathDB.shown = true end; lastGoalKey = nil; UI.Refresh() end
-function UI.Hide() if f then f:Hide() end; if SousouPathDB then SousouPathDB.shown = false end; OFA.Arrow.SetGoal(nil) end
+function UI.Hide() if f then f:Hide() end; if SousouPathDB then SousouPathDB.shown = false end; OFA.Arrow.SetGoal(nil); if OFA.UseItem then OFA.UseItem.Apply() end end
 function UI.Toggle()
   UI.Create()
   if f:IsShown() then UI.Hide() else UI.Show() end

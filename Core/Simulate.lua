@@ -26,6 +26,7 @@ function Sim.New(ctx)
     ctx = c, startLevel = ctx.level, seconds = 0, quests = 0, dungeons = 0, plans = 0,
     zoneSteps = {}, zoneLv = {}, zoneFirst = {}, order = 0, firstStops = nil, done = false, sameLevel = 0,
     steps = {}, bOff = 0, chosen = copySet(ctx.zones),
+    startXP = ctx.xp or 0, logStart = ctx.logUsed or 0,
   }
 end
 
@@ -49,16 +50,33 @@ local function track(st, s)
   end
 end
 
--- one plan; returns true when finished
+-- second pass (Core/RouteOpt.lua): reorders the stops of the finished route to cut the back and forth
+local function optimize(st)
+  if not st.opt then
+    if not OFA.RouteOpt or #st.steps < 4 then st.done = true; return true end
+    st.opt = OFA.RouteOpt.New(st.steps, st.startLevel, st.startXP, st.logStart, st.ctx.logMax or 20,
+      st.ctx.profile and st.ctx.profile.maxOver)
+  end
+  -- in game: about 8 ms per frame (the game never freezes); outside the game: a fixed number of tries
+  if not OFA.RouteOpt.Step(st.opt, 25, 8) then return false end
+  local steps, secs = OFA.RouteOpt.Steps(st.opt, st.steps)
+  st.planSeconds = st.seconds
+  st.steps, st.seconds = steps, secs
+  st.done = true
+  return true
+end
+
+-- one plan (then the optimization, in small chunks); returns true when finished
 function Sim.Advance(st)
   if st.done then return true end
+  if st.planned then return optimize(st) end
   local ctx = st.ctx
   local maxL = OFA.MAX_LEVEL or 60
-  if ctx.level >= maxL or st.plans >= MAX_PLANS then st.done = true; return true end
+  if ctx.level >= maxL or st.plans >= MAX_PLANS then st.planned = true; return false end
   local plan = OFA.ZonePicker.PlanAuto(ctx, STEPS_PER_PLAN, ctx.autoZones ~= false)
   if ctx.autoZone then ctx.zones[ctx.autoZone] = true end
   st.plans = st.plans + 1
-  if #plan.steps == 0 then st.done = true; return true end
+  if #plan.steps == 0 then st.planned = true; return false end
   if not st.firstStops then
     st.firstStops = {}
     for _, s in ipairs(OFA.QuestList.Stops(ctx, plan)) do
@@ -95,9 +113,8 @@ function Sim.Advance(st)
   ctx.xp = plan.endXP or 0
   ctx.xpMax = nil
   if ctx.level == before then st.sameLevel = st.sameLevel + 1 else st.sameLevel = 0 end
-  if st.sameLevel >= 4 then st.done = true end
-  if ctx.level >= maxL then st.done = true end
-  return st.done
+  if st.sameLevel >= 4 or ctx.level >= maxL then st.planned = true end
+  return false
 end
 
 -- summary of a finished (or partial) simulation
@@ -129,7 +146,8 @@ function Sim.Summary(st)
   return {
     hours = st.seconds / 3600, quests = st.quests, dungeons = st.dungeons, zones = zones,
     fromLevel = st.startLevel, toLevel = st.ctx.level, reached = st.ctx.level >= (OFA.MAX_LEVEL or 60),
-    firstStops = st.firstStops or {}, progress = (st.ctx.level - st.startLevel) / math.max(1, (OFA.MAX_LEVEL or 60) - st.startLevel),
+    firstStops = st.firstStops or {},
+    progress = st.done and 1 or math.min(0.97, (st.ctx.level - st.startLevel) / math.max(1, (OFA.MAX_LEVEL or 60) - st.startLevel)),
   }
 end
 

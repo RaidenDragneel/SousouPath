@@ -3,6 +3,14 @@ local R = OFA.Router
 local A = {}
 OFA.Advisor = A
 
+-- a dungeon whose entrance is inside the other faction's capital (Ragefire Chasm for the Alliance, the Stockade or
+-- the Hall of Thanes for the Horde, Ruins of Lordaeron for the Alliance) is not for you
+function A.OpenTo(d, faction)
+  local Z = d and d.entrance and OFA.Zones[d.entrance.z]
+  if not (Z and Z.hub) or not faction or Z.faction == "B" then return true end
+  return Z.faction == faction
+end
+
 -- Recommends ONE dungeon suited to the level, based on linked quests (pre-chains included).
 -- ctx as for Router.Plan. Returns nil if no dungeon is recommendable.
 function A.Suggest(ctx)
@@ -12,7 +20,7 @@ function A.Suggest(ctx)
   local best
   for _, d in ipairs(OFA.Dungeons or {}) do
     local lvl = ctx.level
-    if not ctx.ignoredDungeons[d.id] and lvl >= d.rec[1] - 2 and lvl <= d.rec[2] + 3 then
+    if not ctx.ignoredDungeons[d.id] and A.OpenTo(d, ctx.faction) and lvl >= d.rec[1] - 2 and lvl <= d.rec[2] + 3 then
       local act, avail = {}, {}
       for _, id in ipairs(d.quests) do
         local q = OFA.Data.quests[id]
@@ -45,6 +53,7 @@ function A.All(ctx)
   local sim = { lvl = ctx.level, completed = ctx.completed, active = ctx.active }
   local out = {}
   for _, d in ipairs(OFA.Dungeons or {}) do
+    if A.OpenTo(d, ctx.faction) then
     local act, avail = {}, {}
     for _, id in ipairs(d.quests) do
       local q = OFA.Data.quests[id]
@@ -62,6 +71,7 @@ function A.All(ctx)
       inRange = lvl >= d.rec[1] - 2 and lvl <= d.rec[2] + 3,
       ignored = ctx.ignoredDungeons[d.id] and true or false,
     }
+    end
   end
   return out
 end

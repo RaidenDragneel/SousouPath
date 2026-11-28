@@ -24,6 +24,16 @@ def out():
     for line in g.PRINTED().values(): print("   |", re.sub(r"\|c\w{8}|\|r", "", line)[:170])
 
 run("ADDON_LOADED", "FIRE('ADDON_LOADED','SousouPath')")
+run("test helper", """
+-- shows in the box the stop where a quest's objectives are done (the box has no browsing: it is the stop you are on)
+function SHOW_OBJECTIVE_STOP(qid)
+  local q = SousouPath.Data.quests[qid]
+  local o = q.O or q.P
+  SousouPath.Guide.snap = { z = o.z, x = o.x, y = o.y, title = q.name, b = 1, keys = {},
+    items = { { kind = 'objective', q = qid, z = o.z, x = o.x, y = o.y } } }
+  SousouPath.UI.Refresh()
+end
+""")
 run("PLAYER_LOGIN", "FIRE('PLAYER_LOGIN')")
 run("wizard on first start", "assert(SousouPathWizard and SousouPathWizard.shown, 'the wizard does not start on first login')")
 out()
@@ -219,7 +229,7 @@ SousouPath.Guide.snap = nil
 FIRE('QUEST_ACCEPTED')
 local t1 = txt()
 assert(t1:find('Accept') and t1:find('Talk to'), 'expected a stop with quests to pick up: ' .. t1)
-assert(SousouPathFrame.counter.text:find('^1 / %d+'), 'stop counter: ' .. tostring(SousouPathFrame.counter.text))
+assert(SousouPathFrame.counter == nil and SousouPathFrame.nextB == nil, 'no stop counter in the box')
 assert(SousouPathFrame.title.text:find('Elwynn Forest'), 'zone title: ' .. tostring(SousouPathFrame.title.text))
 -- quest picked up with a counter
 STATE.log = {{questID=7,title='K',isHeader=false,done=false}}
@@ -232,16 +242,13 @@ print('   box with an accepted quest: ' .. (t0:find('LATER ON THE ROUTE') and 'L
 -- icon circles (20 px) never touch: every row with a circle is at least 24 px tall
 for _, h in ipairs(SousouPath.UI.CircleRowHeights()) do assert(h >= 24, 'row with an icon circle too short: ' .. h) end
 assert(#SousouPath.UI.CircleRowHeights() > 0, 'expected rows with icon circles in style A')
--- one NPC or one area per stop: browse until the objective stop
+-- the stop where the objective is done
+SHOW_OBJECTIVE_STOP(7)
 local t2 = txt()
-for i = 1, 30 do
-  if t2:find('Kill') and t2:find('3/10') then break end
-  SousouPath.Guide.Browse(1); SousouPath.UI.Refresh(); t2 = txt()
-end
 local plain = t2:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
 assert(plain:find('3/10') and plain:find('Kill Kobold Vermin'), 'expected objective with counter: ' .. plain)
 assert(not t2:find('slain'), 'kill objectives must not repeat "slain": ' .. t2)
-SousouPath.Guide.Browse(-30); SousouPath.UI.Refresh()
+SousouPath.Guide.snap = nil; SousouPath.Recompute()
 -- light refresh: only the counter changes, the route is not recomputed
 local before = SousouPath.recomputes
 STATE.objectives = {[7] = {{text='Kobold Vermin slain: 4/10', type='monster', finished=false, numFulfilled=4, numRequired=10}}}
@@ -255,8 +262,6 @@ assert(SousouPath.recomputes > before, 'a completed quest must recompute the rou
 local t3 = txt()
 assert(t3:find('Turn in') or t3:find('turn in'), 'expected a turn-in: ' .. t3)
 -- navigation, skip, services menu, collapse
-SousouPathFrame.nextB.scripts.OnClick(SousouPathFrame.nextB)
-SousouPathFrame.prev.scripts.OnClick(SousouPathFrame.prev)
 SousouPathFrame.more.scripts.OnClick(SousouPathFrame.more)
 assert(SousouPathMenu and SousouPathMenu.shown, 'menu not opened')
 local clicked = 0
@@ -293,14 +298,10 @@ FIRE('QUEST_LOG_UPDATE')
 for _, k in ipairs({'B', 'C', 'A'}) do
   SlashCmdList.SOUSOUPATH('style ' .. k)
   assert(SousouPathDB.skin == k, 'style not saved: ' .. k)
-  for i = 1, 30 do
-    local t = SousouPath.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
-    if t:find('4/10') then break end
-    SousouPath.Guide.Browse(1); SousouPath.UI.Refresh()
-  end
+  SHOW_OBJECTIVE_STOP(7)
   local t = SousouPath.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
   assert(t:find('4/10'), 'counter visible in style ' .. k .. ': ' .. t)
-  SousouPath.Guide.Browse(-30); SousouPath.UI.Refresh()
+  SousouPath.Guide.snap = nil; SousouPath.Recompute()
 end
 SlashCmdList.SOUSOUPATH('style Z')
 assert(SousouPathDB.skin == 'A', 'an unknown style must not change it')
@@ -332,7 +333,7 @@ W.Go(4)
 local frames0 = {}
 local drv
 for _, f in ipairs(frames) do if f.scripts.OnUpdate and f ~= SousouPathFrame and f ~= SousouPathArrow then frames0[#frames0 + 1] = f end end
-for i = 1, 400 do
+for i = 1, 5000 do
   for _, f in ipairs(frames0) do f.scripts.OnUpdate(f, 0.05) end
   if W.LastSummary() then break end
 end
@@ -352,7 +353,7 @@ FIRE('QUEST_LOG_UPDATE')
 local G = SousouPath.Guide
 G.snap = { z = 40, x = 42, y = 72, title = 'The Deadmines', b = 1, keys = {},
   items = { { kind = 'dungeon', inst = 'thedeadmines', name = 'The Deadmines', quests = { 214, 166, 92753 }, z = 40, x = 42, y = 72 } } }
-G.browse = 0
+-- (no stop browsing)
 SousouPath.UI.Refresh()
 local t = SousouPath.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
 assert(t:find('Enter The Deadmines'), 'dungeon header: ' .. t)
@@ -372,7 +373,7 @@ FIRE('QUEST_LOG_UPDATE')
 local G = SousouPath.Guide
 local q = SousouPath.Data.quests[7]
 G.snap = { z = 12, x = q.O.x, y = q.O.y, title = 'Kobold Vermin', b = 1, keys = {}, items = { { kind = 'objective', q = 7, z = 12, x = q.O.x, y = q.O.y } } }
-G.browse = 0
+-- (no stop browsing)
 -- far from the kobolds: the pin is at the edge of the minimap, half transparent
 STATE.x, STATE.y = 0.30, 0.80
 SousouPath.MapPins.MiniTick()
@@ -585,11 +586,40 @@ assert(not Rt.building, 'no rebuild loop after the rebuild')
 SlashCmdList.SOUSOUPATH('replan')
 assert(Rt.building, '/sp replan must rebuild')
 Rt.Finish(); OFA.Recompute()
--- the Recalculate button in the window
-SousouPath.Window.Toggle('route'); SousouPath.Window.Refresh()
+-- the Recalculate button in the window (open it on the Route tab)
+SousouPath.Window.Toggle('route')
+if not SousouPathWindow.shown then SousouPath.Window.Toggle('route') end
+SousouPath.Window.Refresh()
 local btn
 for _, fr in ipairs(frames) do if fr.label and fr.label.text == 'Recalculate route' then btn = fr end end
 assert(btn, 'Recalculate button missing')
+-- the route list says what to do ("Kill", "Collect"...), never a generic "Complete" next to the Completed tab
+local verbs = {}
+for _, fr in ipairs(frames) do if fr.text == 'Complete' then verbs.complete = true end; if fr.text == 'Kill' or fr.text == 'Collect' then verbs.real = true end end
+assert(not verbs.complete and verbs.real, 'route list objective verbs')
+-- the window lists the whole route to 60, not just the next steps
+local all = OFA.Route.View(OFA.ctx, nil, 100000)
+assert(#OFA.QuestList.Stops(OFA.ctx, all) > 500 and #all.steps > #OFA.plan.steps, 'the window must list the whole route')
+-- ... grouped by level in an accordion: the current level open, the others closed; a click opens / closes one
+SousouPath.Window.Refresh()
+local function heads()
+  local list, open = {}, 0
+  for _, fr in ipairs(frames) do
+    if fr.item and fr.item.level and fr.shown ~= false then
+      list[#list + 1] = fr
+      if fr.head.text:find('^%-') then open = open + 1 end
+    end
+  end
+  return list, open
+end
+local h, open = heads()
+assert(#h >= 1 and open == 1 and h[1].head.text:find('^%-'), 'the current level group is open')
+h[1].scripts.OnClick(h[1])                 -- close it: now the level groups fit on screen, all closed
+h, open = heads()
+assert(#h >= 3 and open == 0, 'closed groups: ' .. #h .. ' heads, ' .. open .. ' open')
+h[2].scripts.OnClick(h[2])
+h, open = heads()
+assert(open == 1, 'a click must open a level group')
 btn.scripts.OnClick(btn)
 assert(Rt.building, 'the Recalculate button must rebuild')
 Rt.Finish()
@@ -604,7 +634,7 @@ SousouPathDB.wizardDone = nil
 SousouPathCharDB.route = nil; Rt.building = nil
 W.Open()
 for i = 1, 4 do W.Go(i) end
-for i = 1, 400 do TICK(0.05); if W.LastSummary() then break end end
+for i = 1, 5000 do TICK(0.05); if W.LastSummary() then break end end
 assert(W.LastSummary(), 'wizard summary not ready')
 W.Finish()
 local r = Rt.Get()
@@ -615,6 +645,63 @@ assert(OFA.plan.fromRoute, 'the box follows the wizard route')
 STATE.level = 3; STATE.completed = {[783] = true}
 SousouPathCharDB.route = nil; Rt.building = nil; Rt.rebuiltAt = nil
 OFA.Recompute(); Rt.Finish(); OFA.Recompute()
+""")
+run("objective verbs follow the game, not the database order", """
+local UI = SousouPath.UI
+STATE.level = 3; STATE.completed = {[783] = true}
+-- quest 7 in the database is a kill quest; the game lists an item objective first and a kill objective second
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
+STATE.objectives = {[7] = {
+  {text = 'Ripe Stormapple: 5/10', type = 'item', finished = false, numFulfilled = 5, numRequired = 10},
+  {text = 'Hungry Bandit slain: 1/5', type = 'monster', finished = false, numFulfilled = 1, numRequired = 5}}}
+FIRE('QUEST_LOG_UPDATE'); SousouPath.Recompute()
+local found = {}
+SHOW_OBJECTIVE_STOP(7)
+found.t = UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+SousouPath.Guide.snap = nil
+assert(found.t, 'objective not shown')
+assert(found.t:find('Collect Ripe Stormapple') and not found.t:find('Kill Ripe Stormapple'), 'item objective must say Collect: ' .. found.t)
+assert(found.t:find('Kill Hungry Bandit') and not found.t:find('Collect Hungry Bandit'), 'kill objective must say Kill: ' .. found.t)
+-- a game objective that is already an instruction gets no extra verb
+STATE.objectives = {[7] = {{text = 'Carry Fillion Flamebreeze to safety: 0/1', type = 'monster', finished = false, numFulfilled = 0, numRequired = 1}}}
+FIRE('QUEST_LOG_UPDATE'); SousouPath.Recompute()
+SHOW_OBJECTIVE_STOP(7)
+local tc = UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(tc:find('Carry Fillion') and not tc:find('Kill Carry'), 'no verb before a game instruction: ' .. tc)
+SousouPath.Guide.snap = nil
+STATE.log = {}; STATE.objectives = {}; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+run("quest item button: shown for the step's usable item, changed only out of combat", """
+local OFA, UB = SousouPath, SousouPath.UseItem
+STATE.level = 3; STATE.completed = {[783] = true}
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
+STATE.objectives = {[7] = {{text = 'Kobold Vermin slain: 3/10', type = 'monster', finished = false, numFulfilled = 3, numRequired = 10}}}
+OFA.Data.useItems[7] = { 999001 }
+STATE.items = { [999001] = 1 }; STATE.useSpell = {}
+FIRE('QUEST_LOG_UPDATE'); OFA.Recompute()
+assert(not UB.frame:IsShown(), 'no button for an item without a Use: effect')
+STATE.useSpell = { [999001] = 'Smack' }
+OFA.Recompute()
+assert(UB.frame:IsShown() and UB.frame:GetAttribute('item') == 'item:999001', 'button for the usable quest item')
+assert(UB.frame:GetAttribute('type') == 'item', 'secure item button')
+assert(UB.frame:GetParent() ~= SousouPathFrame, 'the button must not be a child of the box')
+-- in combat nothing protected changes; at the end of combat it does
+STATE.combat = true
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = true}}; STATE.objectives = {}
+FIRE('QUEST_LOG_UPDATE'); OFA.Recompute()
+assert(UB.frame:IsShown(), 'no Hide() in combat')
+STATE.combat = false
+FIRE('PLAYER_REGEN_ENABLED')
+assert(not UB.frame:IsShown(), 'hidden after combat: the quest is complete')
+-- option off
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
+SousouPathDB.useItem = false; FIRE('QUEST_LOG_UPDATE'); OFA.Recompute()
+assert(not UB.frame:IsShown(), 'option off: no button')
+SousouPathDB.useItem = true
+OFA.Data.useItems[7] = nil; STATE.items = {}; STATE.useSpell = {}
+STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE'); OFA.Recompute()
 """)
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))

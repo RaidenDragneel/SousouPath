@@ -12,7 +12,7 @@ local ADDON, OFA = ...
 local Rt = {}
 OFA.Route = Rt
 
-local VIEW = 60            -- steps handed to the box, the list and the pins (the next ones not done yet)
+local VIEW = 60            -- steps handed to the box and the pins (the next ones not done yet); the window shows all
 local DRIFT = 3            -- levels of difference from the route's expectation that trigger a rebuild
 
 local KIND = { "pickup", "objective", "turnin", "dungeon" }
@@ -102,7 +102,8 @@ end
 
 -- The part of the route still to do, shaped like a planner result: { steps, seconds, xp, endLevel, events, capped }.
 -- events: { t, xp } of the turn-ins, t counted from now (for the time to the next level).
-function Rt.View(ctx, route)
+function Rt.View(ctx, route, limit)
+  limit = limit or VIEW
   route = route or Rt.Get()
   if not route then return nil end
   local plan = { steps = {}, seconds = 0, xp = 0, events = {}, endLevel = ctx.level, fromRoute = true }
@@ -135,7 +136,7 @@ function Rt.View(ctx, route)
       local s = expand(rr)
       if s then
         if not first then first = i; tBase = prevT end
-        if #plan.steps < VIEW then
+        if #plan.steps < limit then
           plan.steps[#plan.steps + 1] = s
           s.t = (s.t or tBase) - tBase
           if s.kind == "turnin" and s.xp then

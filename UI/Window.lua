@@ -261,7 +261,7 @@ local STOPS_LAYOUT = {
   status = { 30, 80 }, quest = { 116, 250 }, npc = { 372, 150 }, lvl = { 528, 20 }, btn = true,
 }
 local VERB = {
-  pickup = { "Pick up", ST_COLOR.todo }, objective = { "Complete", ST_COLOR.doing },
+  pickup = { "Pick up", ST_COLOR.todo }, objective = { "Do", ST_COLOR.doing },
   turnin = { "Turn in", ST_COLOR.ready }, dungeon = { "Dungeon", { 1.00, 0.50, 0.25 } },
 }
 
@@ -316,6 +316,8 @@ local function makeTable(p, layout)
       if self.q then OFA.HintTip.Show(self, self.q, self.state, "ANCHOR_RIGHT") end
     end)
     row:SetScript("OnLeave", function() OFA.HintTip.Hide() end)
+    -- level groups of the route: a click opens / closes them
+    row:SetScript("OnClick", function(self) if self.item and self.item.toggle then self.item.toggle() end end)
     p.rows[r] = row
   end
 
@@ -394,6 +396,7 @@ local function fillStopRow(row, item, ctx)
   local act = s.q and ctx.active[s.q]
   local state = act and (act.complete and "ready" or "doing") or "todo"
   local v = VERB[s.kind] or VERB.pickup
+  if s.kind == "objective" then v = { OFA.QuestList.ObjectiveVerb(q), v[2] } end
   row.head:SetText("")
   row.q, row.state = q, state
   row.accent:SetColorTexture(v[2][1], v[2][2], v[2][3], 1)
@@ -444,6 +447,7 @@ local function renderTable(p, list, ctx, filler)
     local row = p.rows[r]
     if item then
       row:Show()
+      row.item = item
       filler(row, item, ctx)
     else
       row:Hide()
@@ -528,6 +532,8 @@ end
 local function refreshRoute(p)
   local plan, ctx = OFA.plan, OFA.ctx
   if not (plan and ctx) then return end
+  -- the window shows the WHOLE route still to do (the box and the pins only need the next steps)
+  if plan.fromRoute then plan = OFA.Route.View(ctx, nil, 100000) or plan end
   local view = SousouPathDB.view == "zones" and "zones" or "stops"
   for _, b in ipairs(p.viewBtns) do
     local on = b.key == view
@@ -567,14 +573,38 @@ local function refreshRoute(p)
   end
 
   if view == "stops" then
-    -- itinerary: numbered stops (place) with what to do there
-    local list, alt = {}, false
-    for i, st in ipairs(OFA.QuestList.Stops(ctx, plan)) do
-      list[#list + 1] = { stop = st, first = (i == 1) }
-      alt = false
-      for _, s in ipairs(st.items) do
-        alt = not alt
-        list[#list + 1] = { step = s, alt = alt }
+    -- itinerary: numbered stops (place) with what to do there, grouped by level in an accordion
+    -- (the level you are at is open, the others closed: the whole route to 60 is long)
+    local stops = OFA.QuestList.Stops(ctx, plan)
+    local groups, byL = {}, {}
+    for i, st in ipairs(stops) do
+      local L = (st.items[1] and st.items[1].lvl) or ctx.level
+      local g = byL[L]
+      if not g then g = { level = L, stops = {}, zones = {}, zlist = {} }; byL[L] = g; groups[#groups + 1] = g end
+      g.stops[#g.stops + 1] = { st = st, n = i }
+      if st.z and not g.zones[st.z] and OFA.Zones[st.z] and not OFA.Zones[st.z].hub then
+        g.zones[st.z] = true; g.zlist[#g.zlist + 1] = OFA.Zones[st.z].name
+      end
+    end
+    p.open = p.open or {}
+    local current = groups[1] and groups[1].level
+    local list = {}
+    for _, g in ipairs(groups) do
+      local open = p.open[g.level]
+      if open == nil then open = (g.level == current) end
+      local zn = table.concat(g.zlist, ", ", 1, math.min(2, #g.zlist)) .. (#g.zlist > 2 and string.format(" +%d", #g.zlist - 2) or "")
+      list[#list + 1] = { head = true, level = g.level,
+        text = string.format("%s  Level %d   %s%d stops  \194\183  %s|r", open and "-" or "+", g.level, DIMHEX, #g.stops, zn),
+        toggle = function() p.open[g.level] = not open; W.Refresh() end }
+      if open then
+        for k, it in ipairs(g.stops) do
+          list[#list + 1] = { stop = it.st, first = (it.n == 1), n = it.n }
+          local alt = false
+          for _, s in ipairs(it.st.items) do
+            alt = not alt
+            list[#list + 1] = { step = s, alt = alt }
+          end
+        end
       end
     end
     if #list == 0 then list[1] = { head = true, text = "No stops: pick your zones in the Zones tab." } end
@@ -694,9 +724,10 @@ local function buildDungeons(p)
     row.bg:SetAllPoints()
     frameBorder(row, { 0.24, 0.26, 0.36, 0.35 })
     row.name = text(row, 13, 12, -8, 300)
-    row.badge = text(row, 10, 330, -10, 120, "LEFT", GOLD)
     row.info = text(row, 10, 12, -27, 440, "LEFT", { 0.75, 0.75, 0.75 })
-    row.quests = text(row, 10, 12, -43, 440, "LEFT", { 0.75, 0.75, 0.75 })
+    row.quests = text(row, 10, 12, -43, 300, "LEFT", { 0.75, 0.75, 0.75 })
+    -- badge bottom right, under the buttons (it used to run into the Entrance button)
+    row.badge = text(row, 10, 330, -43, 218, "RIGHT", GOLD)
     row.btnGo = button(row, "Entrance", 80, 22, function(self)
       if type(self.entrance) == "table" then OFA.Arrow.PointTo(self.entrance) end
     end)
@@ -776,6 +807,8 @@ local function buildOptions(p)
       function() return DB().waypoint end, function(v) DB().waypoint = v; OFA.Recompute() end },
     { "On-screen arrow", "With the distance to the step.",
       function() return DB().arrow end, function(v) DB().arrow = v; OFA.Recompute() end },
+    { "Quest item button", "Use the step's item from the box.",
+      function() return DB().useItem ~= false end, function(v) DB().useItem = v; OFA.Recompute() end },
     { "\"Next step\" box", "The compact HUD.",
       function() return DB().shown ~= false end, function(v) if v then OFA.UI.Show() else OFA.UI.Hide() end end },
     { "Lock box and arrow", "No dragging.",
@@ -788,15 +821,17 @@ local function buildOptions(p)
       function() return DB().pins.minimap end, function(v) DB().pins.minimap = v; OFA.MapPins.Refresh() end },
     { "Dungeon quests", "Inside the route (group needed).",
       function() return DB().dungeons ~= false end, function(v) DB().dungeons = v; OFA.Recompute() end },
-    { "Expand zones automatically", "When quests run out, adds the nearest zone.",
+    { "Expand zones automatically", "Adds a zone when quests run out.",
       function() return DB().autoZones ~= false end, function(v) DB().autoZones = v; OFA.Recompute() end },
   }
   p.toggles = {}
+  -- two columns of 6 compact cards (12 options): they must end above the style selector
+  local PER_COL, STEP, CARD = 6, 37, 35
   for i, sp in ipairs(specs) do
-    local col = (i <= 5) and 0 or 1
-    local row = (i - 1) % 5
-    local t = toggleRow(cont, -4 - row * 44, sp[1], sp[2], sp[3], sp[4], 42, 276)
-    t:SetPoint("TOPLEFT", col * 288, -4 - row * 44)
+    local col = (i <= PER_COL) and 0 or 1
+    local row = (i - 1) % PER_COL
+    local t = toggleRow(cont, -4 - row * STEP, sp[1], sp[2], sp[3], sp[4], CARD, 276)
+    t:SetPoint("TOPLEFT", col * 288, -4 - row * STEP)
     t.label:SetWidth(230)
     t.desc:SetWidth(230)
     p.toggles[i] = t
@@ -937,7 +972,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.5  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v1.0.6  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win
