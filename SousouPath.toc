@@ -1,0 +1,87 @@
+## Interface: 16001
+## Title: SousouPath
+## Notes: Leveling route planner for WoW Forever: pick the zones of your 1-60 path, get the best XP/hour route (class quests and dungeons included).
+## Author: Matteo
+## Version: 1.0.0
+## SavedVariables: SousouPathDB
+## SavedVariablesPerCharacter: SousouPathCharDB
+## X-License: GPL-3.0
+## X-Credits: quest data from Questie (GPL-3.0)
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+
+Core\Util.lua
+Core\Locale.lua
+# DATA-BEGIN
+Data\Zones.lua
+Data\XP.lua
+Data\Dungeons.lua
+Data\Services.lua
+Data\Quests_Elwynn.lua
+Data\Quests_DunMorogh.lua
+Data\Quests_Teldrassil.lua
+Data\Quests_Durotar.lua
+Data\Quests_Mulgore.lua
+Data\Quests_Tirisfal.lua
+Data\Quests_Westfall.lua
+Data\Quests_LochModan.lua
+Data\Quests_Darkshore.lua
+Data\Quests_Barrens.lua
+Data\Quests_Silverpine.lua
+Data\Quests_Redridge.lua
+Data\Quests_Duskwood.lua
+Data\Quests_Wetlands.lua
+Data\Quests_Stonetalon.lua
+Data\Quests_Ashenvale.lua
+Data\Quests_Hillsbrad.lua
+Data\Quests_ThousandNeedles.lua
+Data\Quests_Alterac.lua
+Data\Quests_Arathi.lua
+Data\Quests_Stranglethorn.lua
+Data\Quests_Desolace.lua
+Data\Quests_Dustwallow.lua
+Data\Quests_Badlands.lua
+Data\Quests_Swamp.lua
+Data\Quests_SearingGorge.lua
+Data\Quests_Hinterlands.lua
+Data\Quests_Feralas.lua
+Data\Quests_Tanaris.lua
+Data\Quests_Azshara.lua
+Data\Quests_BlastedLands.lua
+Data\Quests_Felwood.lua
+Data\Quests_UnGoro.lua
+Data\Quests_BurningSteppes.lua
+Data\Quests_WPL.lua
+Data\Quests_Winterspring.lua
+Data\Quests_EPL.lua
+Data\Quests_Silithus.lua
+Data\Quests_Stormwind.lua
+Data\Quests_Ironforge.lua
+Data\Quests_Darnassus.lua
+Data\Quests_Orgrimmar.lua
+Data\Quests_ThunderBluff.lua
+Data\Quests_Undercity.lua
+Data\Quests_Moonglade.lua
+# DATA-END
+Data\Extra.lua
+Core\Scorer.lua
+Core\Profiles.lua
+Core\Router.lua
+Core\ZonePicker.lua
+Core\DungeonAdvisor.lua
+Core\Pins.lua
+Core\Hints.lua
+Core\QuestList.lua
+Core\Guide.lua
+Core\Simulate.lua
+UI\Theme.lua
+UI\Skin.lua
+UI\Arrow.lua
+UI\HintTip.lua
+UI\NextStep.lua
+UI\Window.lua
+UI\ZoneBanners.lua
+UI\Wizard.lua
+UI\BlizzOptions.lua
+UI\MinimapButton.lua
+UI\MapPins.lua
+Core\Main.lua

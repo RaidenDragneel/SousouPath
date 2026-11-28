@@ -1,0 +1,575 @@
+-- Headless planner test (Lua 5.1). ROOT = addon folder.
+local OFA = {}
+local order = {
+  "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/XP.lua", "Data/Dungeons.lua", "Data/Services.lua",
+}
+for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
+order[#order + 1] = "Data/Extra.lua"
+for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua" }) do
+  order[#order + 1] = f
+end
+for _, f in ipairs(order) do
+  local fn = assert(loadfile(ROOT .. "/" .. f))
+  fn("SousouPath", OFA)
+end
+
+local function makeCtx(o)
+  local ctx = {
+    level = o.level or 1, xp = o.xp or 0, xpMax = nil, pos = o.pos,
+    completed = o.completed or {}, active = o.active or {},
+    zones = o.zones or { [12] = true }, ignored = {}, ignoredDungeons = {},
+    profile = OFA.Profiles.route, dungeons = (o.dungeons ~= false),
+    raceBit = o.raceBit or 1, classBit = o.classBit or 1, faction = o.faction or 'A', allowElite = false,
+    xpOverride = {}, stopLevel = o.stopLevel,
+  }
+  return ctx
+end
+
+local fails = 0
+local function check(cond, msg)
+  if not cond then fails = fails + 1; print("  FAIL: " .. msg) end
+end
+
+local function stepText(s)
+  local Q = OFA.Data.quests[s.q or 0]
+  local who = s.who and (" @" .. s.who) or ""
+  if s.kind == "pickup" then return string.format("PICK  %-34s L%-2s%s  (%d,%.0f,%.0f)", s.name, tostring(s.qlvl), who, s.z, s.x, s.y) end
+  if s.kind == "objective" then return string.format("DO    %-34s L%-2s %s (%d,%.0f,%.0f)", s.name, tostring(s.qlvl), s.what or "", s.z, s.x, s.y) end
+  if s.kind == "turnin" then return string.format("TURN  %-34s L%-2s%s  (%d,%.0f,%.0f)", s.name, tostring(s.qlvl), who, s.z, s.x, s.y) end
+  return string.format("DNG   %s (%d quests)", s.name, #s.quests)
+end
+
+-- audit: every pickup respects prerequisites and level at the time of the bundle
+local function audit(ctx, plan, label)
+  local done = {}
+  for k in pairs(ctx.completed) do done[k] = true end
+  local picked = {}
+  for _, a in pairs(ctx.active) do end
+  for id in pairs(ctx.active) do picked[id] = true end
+  for _, s in ipairs(plan.steps) do
+    local q = s.q and OFA.Data.quests[s.q]
+    if s.kind == "pickup" then
+      check((q.min or 1) <= s.lvl, label .. ": quest " .. q.id .. " min " .. q.min .. " > lvl " .. s.lvl)
+      if q.preAll then for _, p in ipairs(q.preAll) do check(done[p], label .. ": " .. q.id .. " preAll " .. p .. " not completed") end end
+      if q.pre then
+        local any = false
+        for _, p in ipairs(q.pre) do if done[p] then any = true end end
+        check(any, label .. ": " .. q.id .. " " .. q.name .. " pre not completed")
+      end
+      check(not picked[q.id], label .. ": double pickup " .. q.id)
+      picked[q.id] = true
+    elseif s.kind == "objective" then
+      check(picked[q.id], label .. ": objective without pickup " .. q.id)
+    elseif s.kind == "turnin" then
+      check(picked[q.id], label .. ": turn-in without pickup " .. q.id)
+      done[q.id] = true
+    end
+  end
+end
+
+local function show(label, ctx, n)
+  local t0 = os.clock()
+  local plan = OFA.Router.Plan(ctx, 40)
+  local dt = os.clock() - t0
+  print(string.format("== %s | %d steps, %d bundles, lvl %d->%d, ~%s, %d XP estimated | CPU %.0f ms",
+    label, #plan.steps, plan.bundles, plan.startLevel, plan.endLevel, OFA.Util.fmtTime(plan.seconds), plan.xp, dt * 1000))
+  for i = 1, math.min(n or 14, #plan.steps) do print(string.format("  %2d [b%d L%d] %s", i, plan.steps[i].b, plan.steps[i].lvl, stepText(plan.steps[i]))) end
+  audit(ctx, plan, label)
+  return plan
+end
+
+OFA.Router.Prepare()
+local nq = 0
+for _ in pairs(OFA.Data.quests) do nq = nq + 1 end
+print("quest in DB: " .. nq)
+
+-- 1) level 1 human in Elwynn
+show("Elwynn L1 route", makeCtx({ pos = { z = 12, x = 48, y = 42 } }), 16)
+
+-- 2) several zones, level 10
+local p2 = show("Westfall+Redridge+Duskwood L10", makeCtx({ level = 10, zones = { [40] = true, [44] = true, [10] = true } }), 14)
+
+-- 3) dungeon-heavy at level 18 with Westfall+Redridge
+local ctx3 = makeCtx({ level = 18, zones = { [40] = true, [44] = true } })
+local p3 = OFA.Router.Plan(ctx3, 150)
+audit(ctx3, p3, "Dungeon-heavy")
+local hasDng = false
+print(string.format("== Dungeon-heavy L18: %d steps, lvl %d->%d, ~%s", #p3.steps, p3.startLevel, p3.endLevel, OFA.Util.fmtTime(p3.seconds)))
+for i, s in ipairs(p3.steps) do
+  if s.kind == "dungeon" then
+    hasDng = true
+    local names = {}
+    for _, id in ipairs(s.quests) do names[#names + 1] = OFA.Data.quests[id].name end
+    print(string.format("  step %d [b%d L%d] DUNGEON %s: %s", i, s.b, s.lvl, s.name, table.concat(names, "; ")))
+  end
+end
+check(hasDng, "the dungeon setting must plan a dungeon bundle")
+-- order: pre-chain before the dungeon quests
+local pos = {}
+for i, s in ipairs(p3.steps) do if s.kind == "turnin" and not pos[s.q] then pos[s.q] = i end end
+for i, s in ipairs(p3.steps) do
+  if s.kind == "pickup" and OFA.Data.quests[s.q].inst then
+    for _, pre in ipairs(OFA.Data.quests[s.q].pre or {}) do
+      if pos[pre] then check(pos[pre] < i, "pre-chain " .. pre .. " after dungeon quest " .. s.q) end
+    end
+  end
+end
+
+-- 4) advisor
+for _, lv in ipairs({ 12, 18, 21, 25, 28, 31 }) do
+  local ctx = makeCtx({ level = lv })
+  local s = OFA.Advisor.Suggest(ctx)
+  print(string.format("advisor L%d: %s", lv, s and (s.dungeon.name .. " quest=" .. s.n) or "none"))
+end
+
+-- 5) quests in the log: Kobold Vermin already picked up, McBride
+local ctx5 = makeCtx({ level = 1, active = { [7] = { complete = false } } })
+show("Elwynn L1 with quest 7 in the log", ctx5, 8)
+
+-- 6) long simulation 1 -> 30 all Alliance zones
+local allZones = { [12] = true, [40] = true, [44] = true, [10] = true }
+local ctx6 = makeCtx({ level = 1, zones = allZones, stopLevel = 30 })
+local plan6 = OFA.Router.Plan(ctx6, 300)
+print(string.format("== long sim Elwynn+Westfall+Redridge+Duskwood: %d steps, lvl %d->%d, ~%.1f h", #plan6.steps, plan6.startLevel, plan6.endLevel, plan6.seconds / 3600))
+audit(ctx6, plan6, "long sim")
+
+-- regressions: no events, no quests outside supported zones
+for id, q in pairs(OFA.Data.quests) do
+  check((q.P and OFA.Zones[q.P.z]) or (q.s and q.s.item), "pickup outside a supported zone: " .. id)
+  check(q.F and OFA.Zones[q.F.z], "turn-in outside a supported zone: " .. id)
+end
+local pa = OFA.Router.Plan(makeCtx({ pos = { z = 12, x = 48, y = 42 } }), 30)
+-- without dungeons: no dungeon bundle
+local pnd = OFA.Router.Plan(makeCtx({ level = 18, zones = { [40] = true, [44] = true }, dungeons = false }), 60)
+for _, s in ipairs(pnd.steps) do check(s.kind ~= "dungeon", "dungeon planned with dungeons=false") end
+check(pa.steps[1].z == 12, "the first step in Elwynn must be in Elwynn")
+
+-- map pins: only quests available now, not grey, dungeons marked D
+local function pinTest(label, o, expect)
+  local ctx = makeCtx(o)
+  local pins = OFA.Pins.Compute(ctx, nil)
+  local nAvail, nDung, nGrey, nLocked = 0, 0, 0, 0
+  for _, pin in ipairs(pins) do
+    for _, e in ipairs(pin.entries) do
+      if e.kind == "avail" then
+        nAvail = nAvail + 1
+        local q = e.q
+        local ql = (q.lvl and q.lvl > 0) and q.lvl or ctx.level
+        if ql < ctx.level - OFA.Pins.DEFAULT_GREEN then nGrey = nGrey + 1 end
+        if (q.min or 1) > ctx.level then nLocked = nLocked + 1 end
+        if ql > ctx.level + OFA.Pins.MAX_OVER then nLocked = nLocked + 1 end
+        if ctx.completed[q.id] or ctx.active[q.id] then nLocked = nLocked + 1 end
+        if q.inst then
+          nDung = nDung + 1
+          check(OFA.Pins.Tag(q, ctx.level):match("^%[%d+D%]$"), label .. ": wrong dungeon tag " .. OFA.Pins.Tag(q, ctx.level))
+        end
+        if q.pre then
+          local any = false
+          for _, p in ipairs(q.pre) do if ctx.completed[p] then any = true end end
+          check(any, label .. ": pin for a quest with a missing prerequisite " .. q.id)
+        end
+      end
+    end
+  end
+  check(nGrey == 0, label .. ": grey pins present: " .. nGrey)
+  check(nLocked == 0, label .. ": unavailable pins present: " .. nLocked)
+  print(string.format("pins %s: %d groups, %d available quests, %d dungeons", label, #pins, nAvail, nDung))
+  if expect then expect(pins, ctx) end
+  return pins
+end
+pinTest("L1 umano", { level = 1 }, function(pins)
+  local found = false
+  for _, pin in ipairs(pins) do for _, e in ipairs(pin.entries) do if e.q.name == "Kobold Camp Cleanup" or e.q.name == "A Threat Within" then found = true end end end
+  check(found, "pins L1: a Northshire quest is missing")
+end)
+pinTest("L10 umano", { level = 10 })
+pinTest("L18 umano", { level = 18 }, function(pins, ctx)
+  local dung = false
+  for _, pin in ipairs(pins) do for _, e in ipairs(pin.entries) do if e.q.inst then dung = true end end end
+  print("  dungeon pin at L18: " .. tostring(dung))
+end)
+-- quests in the log: turn-in and objectives
+local ctxL = makeCtx({ level = 3, active = { [7] = { complete = false }, [783] = { complete = true } } })
+local pl = OFA.Pins.Compute(ctxL, nil)
+local nObj, nTurn = 0, 0
+for _, pin in ipairs(pl) do for _, e in ipairs(pin.entries) do
+  if e.kind == "objective" then nObj = nObj + 1 end
+  if e.kind == "turnin" then nTurn = nTurn + 1 end
+end end
+check(nObj > 0, "objective pins missing for quests in the log")
+check(nTurn > 0, "turn-in pin missing for a completed quest")
+-- merge: two quests from the same NPC = one pin
+local multi = 0
+for _, pin in ipairs(OFA.Pins.Compute(makeCtx({ level = 10 }), nil)) do if #pin.entries > 1 then multi = multi + 1 end end
+check(multi > 0, "no pin groups several quests from the same NPC")
+
+-- quest list: states, completed excluded, box phase
+do
+  local ctx = makeCtx({ level = 3, pos = { z = 12, x = 48, y = 42 },
+    active = { [7] = { complete = false }, [783] = { complete = true } }, completed = { [100] = true } })
+  local plan = OFA.Router.Plan(ctx, 30)
+  local rows, extra = OFA.QuestList.Build(ctx, plan)
+  local c = OFA.QuestList.Counts(rows, extra)
+  print(string.format("list: %d rows (to pick up %d, in progress %d, to turn in %d), outside plan %d", #rows, c.todo, c.doing, c.ready, #extra))
+  check(c.doing >= 1 and c.ready >= 1 and c.todo >= 1, "states missing from the list")
+  local seenId = {}
+  for _, r in ipairs(rows) do
+    check(not seenId[r.id], "duplicated quest in the list " .. r.id)
+    seenId[r.id] = true
+    check(not ctx.completed[r.id], "completed quest in the list " .. r.id)
+    check(r.target ~= nil, "row without a Go target: " .. r.name)
+    if r.state == "todo" then check(not ctx.active[r.id], "todo but in the log " .. r.id) end
+    if r.state == "ready" then check(ctx.active[r.id] and ctx.active[r.id].complete, "ready but not complete " .. r.id) end
+  end
+  -- completed: a turned-in quest leaves the list and goes to Completed
+  local ctx2 = makeCtx({ level = 3, pos = { z = 12, x = 48, y = 42 }, completed = { [783] = true, [7] = true } })
+  local plan2 = OFA.Router.Plan(ctx2, 30)
+  local rows2 = OFA.QuestList.Build(ctx2, plan2)
+  for _, r in ipairs(rows2) do check(r.id ~= 7 and r.id ~= 783, "completed still in the list " .. r.id) end
+  local done = OFA.QuestList.Completed(ctx2)
+  local found7 = false
+  for _, r in ipairs(done) do if r.id == 7 then found7 = true end end
+  check(found7, "quest 7 not in Completed")
+  local zp = OFA.QuestList.ZoneProgress(ctx2)
+  local elw
+  for _, z in ipairs(zp) do if z.area == 12 then elw = z end end
+  check(elw and elw.total > 10 and elw.done >= 1, "wrong Elwynn zone progress")
+  print(string.format("completed: %d | Elwynn %d/%d", #done, elw.done, elw.total))
+end
+
+-- Human Warlock L2 (as in the screenshot): class quest in the log inside the plan, "Rest and Relaxation" not at level 2
+do
+  local stolen, rest
+  for id, q in pairs(OFA.Data.quests) do
+    if q.name == "The Stolen Tome" then stolen = id end
+    if q.name == "Rest and Relaxation" then rest = id end
+  end
+  check(stolen and rest, "test quests not found")
+  local ctxW = makeCtx({ level = 2, pos = { z = 12, x = 48, y = 42 }, completed = { [783] = true },
+    active = { [stolen] = { complete = false } }, classBit = 2 ^ 8, raceBit = 1 })
+  local pw = OFA.Router.Plan(ctxW, 40)
+  local found = false
+  for _, s in ipairs(pw.steps) do
+    if s.q == stolen then found = true end
+    if s.q == rest and s.kind == "pickup" then check(s.lvl >= 3, "Rest and Relaxation proposed at level " .. s.lvl) end
+  end
+  check(found, "the class quest in the log is not in the plan")
+  local first = pw.steps[1]
+  check(first.b == 1, "first bundle expected")
+  -- the first bundle picks up all the hub's quests together
+  local picks = 0
+  for _, s in ipairs(pw.steps) do if s.b == 1 and s.kind == "pickup" then picks = picks + 1 end end
+  check(picks >= 3, "the first bundle must group nearby quests (found " .. picks .. ")")
+  -- a class quest has priority: a warlock sees it, a warrior does not
+  local ctxG = makeCtx({ level = 2, pos = { z = 12, x = 48, y = 42 }, completed = { [783] = true }, classBit = 1, raceBit = 1 })
+  local pg = OFA.Router.Plan(ctxG, 40)
+  for _, s in ipairs(pg.steps) do check(s.q ~= stolen, "Warlock class quest proposed to a Warrior") end
+  print(string.format("class quest: in the plan; bundle 1 with %d nearby quests grouped", picks))
+end
+
+-- screenshot scene: Night Elf L2 in Teldrassil, 4 quests in the log, "Nature's Call" already complete in front of Tarindrella
+do
+  local id = {}
+  for qid, q in pairs(OFA.Data.quests) do id[q.name] = id[q.name] or qid end
+  local nc, gf, bn, wp = id["Nature's Call"], id["A Good Friend"], id["The Balance of Nature"], id["The Woodland Protector"]
+  check(nc and gf and bn and wp, "scene quests not found")
+  local tarin = OFA.Data.quests[nc].f
+  local ctxN = makeCtx({ level = 2, race = 4, zones = { [141] = true }, raceBit = 8, faction = "A",
+    pos = { z = tarin.z, x = tarin.x + 1, y = tarin.y },
+    active = { [nc] = { complete = true }, [gf] = { complete = true },
+      [bn] = { complete = false, objectives = { { text = "Young Nightsaber slain: 6/7", have = 6, need = 7 } } },
+      [wp] = { complete = false } } })
+  local planN = OFA.Router.Plan(ctxN, 40)
+  -- the plan turns in both complete quests and keeps working on the ones in progress
+  local turned, worked = {}, {}
+  for _, s in ipairs(planN.steps) do
+    if s.kind == "turnin" then turned[s.q] = true end
+    if s.kind == "objective" then worked[s.q] = true end
+  end
+  check(turned[nc] and turned[gf], "both complete quests are turned in")
+  check(worked[bn], "the quest in progress is in the plan")
+  check(planN.steps[1].kind == "turnin" and planN.steps[1].who == tarin.n, "the first step is the turn-in at the nearest NPC (" .. tostring(tarin.n) .. ")")
+
+  -- Shift hints
+  local hl = OFA.Hints.Lines(OFA.Data.quests[bn], "doing", ctxN)
+  check(#hl >= 3, "'in progress' hints too thin")
+  local hr = OFA.Hints.Lines(OFA.Data.quests[nc], "ready", ctxN)
+  check(hr[1].text:find("Turn it in to: " .. tarin.n, 1, true), "turn-in hint without NPC")
+  check(hr[2].text:find("yd"), "the turn-in hint must give the distance")
+  local ht = OFA.Hints.Lines(OFA.Data.quests[gf], "todo", ctxN)
+  check(ht[1].text:find("Pick it up from", 1, true), "'to pick up' hint without NPC")
+  print("hints: " .. hr[1].text .. " | " .. hr[2].text)
+
+  -- stops and by-zone view
+  local rows, extra = OFA.QuestList.Build(ctxN, planN)
+  local stops = OFA.QuestList.Stops(ctxN, planN)
+  check(#stops >= 1 and stops[1].title and stops[1].n == 1, "stops missing")
+  for _, st in ipairs(stops) do if st.class == "obj" then for _, it in ipairs(st.items) do check(it.b == st.b, "objective stop with mixed bundles") end end end
+  for _, st in ipairs(stops) do if st.class == "npc" then for _, it in ipairs(st.items) do check(it.who == st.who or not it.who, "NPC stop with several NPCs") end end end
+  local zones = OFA.QuestList.ByZone(rows, extra)
+  local lastRank = {}
+  local rank = { ready = 1, doing = 2, todo = 3 }
+  for _, g in ipairs(zones) do
+    local prev = 0
+    for _, r in ipairs(g.rows) do
+      check((rank[r.state] or 9) >= prev, "wrong state order in zone " .. g.zone)
+      prev = rank[r.state] or 9
+    end
+  end
+  print(string.format("stops: %d (first: %s) | zones in the list: %d", #stops, stops[1].title, #zones))
+end
+
+-- accordion bands by typical level and recommended 1-60 paths
+do
+  local function band(area) return OFA.ZoneBand(OFA.Zones[area]) end
+  check(band(331) == 2, "Ashenvale (18-30) must be in 20-30")
+  check(band(40) == 1 and band(12) == 1 and band(148) == 1, "low zones in the 1-20 band")
+  check(band(44) == 2 and band(10) == 2, "Redridge/Duskwood in the 20-30 band")
+  check(band(33) == 3 and band(440) == 4, "STV 30-45, Tanaris 45-60")
+  local pn, ph, po = OFA.ZonePicker.Path(4), OFA.ZonePicker.Path(1), OFA.ZonePicker.Path(2)
+  check(pn[141] and pn[148] and pn[331] and not pn[12], "Night Elf path")
+  check(ph[12] and ph[40] and ph[10] and not ph[141], "Human path")
+  check(po[14] and po[17] and not po[12], "Orc path")
+  local n = 0
+  for _ in pairs(pn) do n = n + 1 end
+  check(n >= 10, "the 1-60 path must have many zones")
+  print("1-60 paths: night elf " .. n .. " zones, human " .. (function() local c = 0 for _ in pairs(ph) do c = c + 1 end return c end)() .. " zones")
+end
+
+-- turn-ins already complete near the player: they are the first step (Nature's Call in front of Tarindrella)
+do
+  local nc, gf
+  for qid, q in pairs(OFA.Data.quests) do
+    if q.name == "Nature's Call" then nc = qid end
+    if q.name == "A Good Friend" then gf = qid end
+  end
+  local tarin = OFA.Data.quests[nc].f
+  local c = makeCtx({ level = 2, zones = { [141] = true }, raceBit = 8, faction = "A", pos = { z = tarin.z, x = tarin.x + 0.5, y = tarin.y },
+    active = { [nc] = { complete = true }, [gf] = { complete = true } } })
+  local p = OFA.Router.Plan(c, 40)
+  check(p.steps[1].kind == "turnin" and p.steps[1].q == nc, "the complete turn-in in front of you must be the first step")
+  print("first step with a nearby complete turn-in: " .. p.steps[1].kind .. " " .. p.steps[1].name)
+  local j = OFA.Router.Journey(12, 148)
+  check(j and #j.zones >= 3 and #j.legs == #j.zones - 1, "journey Elwynn -> Darkshore with legs")
+  local boat = false
+  for _, m in ipairs(j.modes) do if m == "boat" then boat = true end end
+  check(boat, "the journey to Darkshore must take a boat")
+end
+
+-- guide-style current stop: ticks, new steps at the same place, while you're here, turn-ins elsewhere, services
+do
+  local id = {}
+  for qid, q in pairs(OFA.Data.quests) do id[q.name] = id[q.name] or qid end
+  local nc, gf, bn, wp = id["Nature's Call"], id["A Good Friend"], id["The Balance of Nature"], id["The Woodland Protector"]
+  local tarin = OFA.Data.quests[nc].f
+  local base = { level = 2, zones = { [141] = true }, raceBit = 8, faction = "A", pos = { z = tarin.z, x = tarin.x + 0.5, y = tarin.y } }
+  local function ctxWith(active, completed)
+    local o = {}
+    for k, v in pairs(base) do o[k] = v end
+    o.active, o.completed = active, completed or {}
+    return makeCtx(o)
+  end
+  local G = OFA.Guide
+  G.snap = nil
+  local c1 = ctxWith({ [nc] = { complete = true }, [gf] = { complete = true },
+    [bn] = { complete = false, objectives = { { have = 6, need = 7 } } }, [wp] = { complete = false } })
+  G.Update(c1, OFA.Router.Plan(c1, 40))
+  local cur = G.Shown()
+  check(cur and cur.items[1].kind == "turnin" and cur.items[1].q == nc, "the current stop must start with the turn-in in front of you")
+  local first = cur.items[1]
+  -- turn-in done: the tick stays and the stop does NOT disappear while there are other steps there
+  local c2 = ctxWith({ [gf] = { complete = true }, [bn] = { complete = false }, [wp] = { complete = false } }, { [nc] = true })
+  G.Update(c2, OFA.Router.Plan(c2, 40))
+  local cur2 = G.Shown()
+  local stillThere, done = false, false
+  for _, it in ipairs(cur2.items) do
+    if it.q == nc and it.kind == "turnin" then stillThere = true; done = G.ItemDone(it, c2) end
+  end
+  print(string.format("stop: %s, %d steps (done turn-in still visible: %s, ticked: %s)", cur2.title, #cur2.items, tostring(stillThere), tostring(done)))
+  -- while you're here: Balance of Nature objectives nearby and the A Good Friend turn-in not nearby
+  local near = G.Nearby(c2, c2.pos)
+  print(string.format("while you're here: %d", #near))
+  -- browse stops
+  local _, i, tot = G.Shown()
+  G.Browse(1); local nxt, i2 = G.Shown(); G.Browse(-5)
+  check(tot >= 2 and i2 == 2 and nxt, "browse stops")
+  -- services: innkeeper and class trainer nearest to Dolanaar
+  c2.classID = 11
+  local inn = G.NearestService("innkeeper", c2, c2.pos)
+  local tr = G.NearestService("trainer", c2, c2.pos)
+  local mb = G.NearestService("mailbox", c2, c2.pos)
+  check(inn and inn.z == 141, "innkeeper in Teldrassil")
+  check(tr and tr.z == 141, "druid trainer in Teldrassil")
+  print(string.format("services: innkeeper %s, trainer %s, mailbox in zone %s", inn and inn.name or "-", tr and tr.name or "-", tostring(mb and mb.z)))
+  -- XP pace
+  G.xpSamples, G.xpGained = {}, 0
+  G.AddXP(0, 0); G.AddXP(300, 500); G.AddXP(600, 700)
+  local r = G.XPRate(600)
+  check(r and math.abs(r - 7200) < 1, "measured XP/hour")
+  check(G.XPRate(100) == nil, "XP/hour: needs at least 3 minutes")
+end
+
+-- level-3 Warlock with the whole 1-60 path selected (in-game report): nothing far above the player's level
+do
+  local path = OFA.ZonePicker.Path(1, "A")
+  local c = makeCtx({ level = 3, classBit = 256, zones = path, pos = { z = 12, x = 47, y = 41 },
+    completed = { [783] = true, [7] = true, [33] = true },
+    active = { [15] = { complete = false }, [18] = { complete = false }, [1598] = { complete = false }, [91743] = { complete = false } } })
+  local p = OFA.Router.Plan(c, 40)
+  for _, s in ipairs(p.steps) do
+    local q = s.q and OFA.Data.quests[s.q]
+    if q then check((q.lvl or 0) <= s.lvl + 5, "quest too high for level " .. s.lvl .. ": " .. q.name .. " L" .. tostring(q.lvl)) end
+    check(s.z == 12 or s.z == 1519 or s.kind == "dungeon", "level 3 step outside Elwynn/Stormwind: " .. tostring(s.name) .. " zone " .. s.z)
+  end
+  check(not OFA.Data.quests[60870], "Forever reward quest must not be planned")
+  print(string.format("level 3 warlock, full path: %d steps, first in zone %s", #p.steps, p.steps[1] and p.steps[1].z or "-"))
+end
+
+-- breadcrumb "Rest and Relaxation" (Northshire -> Goldshire): picked up on the way out, never as a detour
+do
+  local c = makeCtx({ level = 3, classBit = 256, zones = OFA.ZonePicker.Path(1, "A"), pos = { z = 12, x = 47, y = 41 },
+    completed = { [783] = true, [7] = true, [33] = true },
+    active = { [15] = { complete = false }, [18] = { complete = false }, [1598] = { complete = false }, [91743] = { complete = false } } })
+  local p = OFA.Router.Plan(c, 70)
+  local iPick, iTurn
+  for i, s in ipairs(p.steps) do
+    if s.q == 2158 and s.kind == "pickup" then iPick = i end
+    if s.q == 2158 and s.kind == "turnin" then iTurn = i end
+  end
+  check(iPick and iTurn, "Rest and Relaxation in the route")
+  if iPick and iTurn then
+    for i = iPick + 1, iTurn do
+      check(not (p.steps[i].z == 12 and p.steps[i].y < 50 and p.steps[i].x > 42 and p.steps[i].x < 59), "back to Northshire between Falkhaan and Goldshire: " .. p.steps[i].name)
+    end
+    for i = iTurn + 1, #p.steps do
+      check(not (p.steps[i].z == 12 and p.steps[i].y < 50 and p.steps[i].x > 42 and p.steps[i].x < 59), "Northshire again after Goldshire: " .. p.steps[i].name)
+    end
+  end
+end
+
+-- an outdated step in the box is dropped when the new route no longer has it
+do
+  local G = OFA.Guide
+  local c = makeCtx({ level = 3, pos = { z = 12, x = 47, y = 41 } })
+  G.snap = { z = 33, x = 28, y = 76, title = "Landro", items = { { kind = "pickup", q = 999999, z = 33, x = 28, y = 76 } }, keys = { ["pickup:999999"] = true } }
+  local p = OFA.Router.Plan(c, 20)
+  G.Update(c, p)
+  check(G.snap and G.snap.z == 12, "outdated step must be replaced by the route's first step")
+end
+-- same NPC gives and takes a quest: accept before turn in
+do
+  local st = OFA.QuestList.Stops(makeCtx({}), { steps = {
+    { kind = "pickup", q = 1, who = "A", z = 12, x = 1, y = 1, b = 1 },
+    { kind = "turnin", q = 1, who = "A", z = 12, x = 1, y = 1, b = 1 },
+    { kind = "turnin", q = 2, who = "A", z = 12, x = 1, y = 1, b = 1 } } })
+  check(st[1].items[1].q == 2 and st[1].items[2].kind == "pickup" and st[1].items[3].q == 1, "NPC step order: other turn-ins, accept, then its own turn-in")
+end
+
+-- map pins: spots of an objective grouped into areas (one pin + halo per area, not one dot per spot)
+do
+  local a = OFA.Pins.Areas({ { 40, 40 }, { 42, 41 }, { 41, 44 }, { 70, 70 }, { 72, 71 } })
+  check(#a == 2, "two separate areas expected, got " .. #a)
+  check(a[1].r > 1.5 and a[1].r < 8, "area radius")
+  local c = makeCtx({ level = 3, pos = { z = 12, x = 47, y = 41 }, completed = { [783] = true },
+    active = { [7] = { complete = false } } })
+  local pins = OFA.Pins.Compute(c, nil)
+  local objPins = 0
+  for _, p in ipairs(pins) do if p.icon == "objective" then objPins = objPins + 1; check(p.r and p.t, "objective pin with area and type") end end
+  check(objPins >= 1 and objPins <= 3, "Kobold Vermin: a few area pins, not one per spot (" .. objPins .. ")")
+end
+
+-- quest log limit: with 18 of 20 slots taken the route never goes over 20
+do
+  local c = makeCtx({ level = 5, pos = { z = 12, x = 47, y = 41 }, completed = { [783] = true } })
+  c.logUsed, c.logMax = 18, 20
+  local p = OFA.Router.Plan(c, 40)
+  local n, peak = 18, 18
+  for _, s in ipairs(p.steps) do
+    if s.kind == "pickup" then n = n + 1 elseif s.kind == "turnin" then n = n - 1 end
+    peak = math.max(peak, n)
+  end
+  check(peak <= 20, "quest log overflow: " .. peak)
+  check(#p.steps > 0, "a plan even with a nearly full log")
+end
+
+-- reputation quests, vendor items, materials
+do
+  local Q, R = OFA.Data.quests, OFA.Router
+  local function byName(n) for id, q in pairs(Q) do if q.name == n then return id, q end end end
+  -- reputation: "Broken Tears" needs Friendly (3000) with the Magram
+  local bt, btq = byName("Broken Tears")
+  check(btq and btq.minRep and btq.minRep[1] == 93, "reputation quest loaded with its requirement")
+  local c = makeCtx({ level = 33, raceBit = OFA.RaceBit(2, "H"), faction = "H", completed = {}, active = {} })
+  for _, p in ipairs(btq.pre or {}) do c.completed[p] = true end
+  local sim = { lvl = 33, completed = c.completed, active = c.active }
+  check(not R.eligible(btq, c, sim, { ignoreZone = true }), "without reputation the quest is not offered")
+  c.rep = { [93] = 3100 }
+  check(R.eligible(btq, c, sim, { ignoreZone = true }), "with Friendly reputation the quest is offered")
+  -- reputation earned along the route counts
+  c.rep = { [93] = 2950 }
+  local s2 = { lvl = 33, completed = c.completed, active = c.active, rep = { [93] = 2950 } }
+  R.GainRep(s2, { rep = { { 93, 100 } } })
+  check(R.eligible(btq, c, s2, { ignoreZone = true }), "reputation gained on the way unlocks the quest")
+  -- vendor: "Dry Times" drinks are bought at vendors
+  local dt, dtq = byName("Dry Times")
+  local buy = 0
+  for _, o in ipairs(dtq and dtq.o or {}) do if o.buy and o.p and #o.p > 0 then buy = buy + 1 end end
+  check(buy >= 1, "Dry Times: objectives to buy at a vendor, with the vendor on the map")
+  -- materials: Bartolo's Yeti Fur Cloak needs a crafted cloak
+  local bc, bcq = byName("Bartolo's Yeti Fur Cloak")
+  check(bcq and bcq.mats, "crafted item marked as material")
+  local c3 = makeCtx({ level = 34, completed = {}, active = {} })
+  for _, p in ipairs(bcq.pre or {}) do c3.completed[p] = true end
+  local s3 = { lvl = 34, completed = c3.completed, active = c3.active }
+  check(not R.eligible(bcq, c3, s3, { ignoreZone = true }), "material quest not offered without the items")
+  c3.items = {}
+  for _, id in ipairs(bcq.mats) do c3.items[id] = 1 end
+  check(R.eligible(bcq, c3, s3, { ignoreZone = true }), "material quest offered when you have the items")
+  local n = 0
+  for _, q in pairs(Q) do if q.mats then n = n + 1 end end
+  print(string.format("reputation/material/vendor: %d quests need materials, Broken Tears gated by Magram rep", n))
+end
+
+-- route preview (wizard): human from level 1 with the recommended path
+do
+  local c = makeCtx({ level = 1, zones = OFA.ZonePicker.Path(1, "A"), pos = { z = 12, x = 48, y = 42 } })
+  local t0 = os.clock()
+  local sm = OFA.Sim.RunSync(c)
+  print(string.format("preview: level %d, ~%.0f h, %d quests, %d dungeons, %d zones, first: %s | %.1f s",
+    sm.toLevel, sm.hours, sm.quests, sm.dungeons, #sm.zones, table.concat(sm.firstStops, " > "), os.clock() - t0))
+  check(sm.reached, "preview must reach the cap")
+  check(sm.quests > 500 and sm.dungeons > 5 and #sm.zones >= 8, "preview totals")
+  check(sm.zones[1].name == "Elwynn Forest", "first zone of a human: Elwynn")
+  for i = 2, #sm.zones do check(sm.zones[i].from >= sm.zones[i - 1].from, "path sorted by level") end
+  check(#sm.firstStops >= 1, "first steps")
+  check(next(c.completed) == nil, "the preview must not touch the real state")
+end
+
+-- zone graph: every edge joins two known zones (Silithus used to point at its map id)
+do
+  for _, e in ipairs(OFA.ZoneEdges) do check(OFA.Zones[e[1]] and OFA.Zones[e[2]], "edge with unknown zone " .. e[1] .. "-" .. e[2]) end
+  check(OFA.Router.Journey(440, 1377) ~= nil, "Silithus reachable from Tanaris")
+end
+
+-- without dungeons, the outdoor quests of a dungeon pre-chain stay normal quests (Witherbark Cages -> Zul'Farrak)
+do
+  local q = OFA.Data.quests[2988]
+  if q and q.chain then
+    local c = makeCtx({ level = 44, dungeons = false, zones = { [47] = true } })
+    check(OFA.Router.eligible(q, c, { lvl = 44, completed = {}, active = {} }), "outdoor chain quest without dungeons")
+  end
+end
+
+-- druids: Teleport Moonglade makes the trip short, the way back goes through the capital
+do
+  local R = OFA.Router
+  local from, mg = { z = 331, x = 50, y = 50 }, { z = 493, x = 50, y = 50 }
+  R.SetLevel(20)
+  R.SetTraveller(makeCtx({ classBit = 2 ^ 10 }))
+  local tDruid = R.travel(from, mg)
+  R.SetTraveller(makeCtx({ classBit = 1 }))
+  check(tDruid < 60 and R.travel(from, mg) > tDruid, "druid teleport to Moonglade")
+end
+
+if fails > 0 then error(fails .. " checks failed") end
+print("ALL CHECKS OK")

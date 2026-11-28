@@ -1,0 +1,985 @@
+local ADDON, OFA = ...
+local L, U = OFA.L, OFA.Util
+local P = OFA.Pins
+local UI = {}
+OFA.UI = UI
+
+local f
+
+local CYAN, GOLD, DIM, WHITE, OFF = "|cff66ccff", "|cffffd100", "|cff9d9d9d", "|cffffffff", "|r"
+local W = 300
+
+local function zoneName(z)
+  local Z = OFA.Zones[z]
+  return Z and Z.name or "?"
+end
+
+-- parts of a step: action, quest, level, npc, extra (also used by the tooltip and /sp plan)
+function UI.StepParts(s)
+  local p = { kind = s.kind, zone = zoneName(s.z) }
+  if s.kind == "pickup" then
+    p.action, p.quest, p.lvl, p.npc = L.take, s.name, s.qlvl, s.who
+    p.extra = s.turn and L.deliver_to:format(s.turn) or nil
+  elseif s.kind == "objective" then
+    p.action, p.quest, p.lvl = L.doit, s.name, s.qlvl
+    p.extra = (s.what and s.what ~= "") and s.what or nil
+    if s.turn then
+      local d = L.deliver_to:format(s.turn)
+      p.extra = p.extra and (p.extra .. "  -  " .. d) or d
+    end
+  elseif s.kind == "turnin" then
+    p.action, p.quest, p.lvl, p.npc = L.hand, s.name, s.qlvl, s.who
+  elseif s.kind == "dungeon" then
+    p.action, p.quest = L.dungeon_word, s.name
+    p.extra = L.group_needed:format(#(s.quests or {}))
+  else
+    p.action, p.quest = "?", "?"
+  end
+  return p
+end
+
+function UI.StepText(s)
+  local p = UI.StepParts(s)
+  local main = CYAN .. p.action .. OFF .. " " .. WHITE .. tostring(p.quest) .. OFF
+  if p.lvl and p.lvl > 0 then main = main .. DIM .. " (lvl " .. p.lvl .. ")" .. OFF end
+  local sub = p.npc and (GOLD .. p.npc .. OFF) or nil
+  if p.extra then sub = sub and (sub .. " - " .. p.extra) or p.extra end
+  return main, sub
+end
+
+---------------------------------------------------------------- objectives with counters (Questie style)
+-- Returns: text, counter ("3/10" or ""), state (0 = not started, 1 = partial, 2 = complete)
+function UI.ObjectiveLine(o)
+  local text = o.text or o.name or ""
+  local have, need = o.have, o.need
+  local name, a, b = text:match("^(.-):%s*(%d+)/(%d+)%s*$")
+  if not name then
+    a, b, name = text:match("^(%d+)/(%d+)%s+(.+)$")
+  end
+  if name then
+    have, need = tonumber(a), tonumber(b)
+    text = name
+  end
+  local counter = ""
+  if have and need and need > 0 then counter = have .. "/" .. need end
+  local state = 0
+  if o.done or (have and need and need > 0 and have >= need) then state = 2
+  elseif have and have > 0 then state = 1 end
+  return text, counter, state
+end
+
+---------------------------------------------------------------- frame and rows
+local Th = OFA.Theme
+local G = OFA.Guide
+local Sk = OFA.Skin
+local Q, OFFC = "\226\128\156", "\226\128\157"          -- typographic quotes “ ”
+
+local function fs(parent, size, flags, template)
+  local t = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+  Sk.Font(t, size, flags)
+  t:SetJustifyH("LEFT")
+  t:SetWordWrap(false)
+  return t
+end
+
+local function solid(parent, layer, c)
+  local t = parent:CreateTexture(nil, layer or "BACKGROUND")
+  t:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+  return t
+end
+
+local function iconButton(parent, w, onClick, text)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, 18)
+  if text then
+    b.label = fs(b, 11)
+    b.label:SetPoint("CENTER")
+    b.label:SetJustifyH("CENTER")
+    b.label:SetText(text)
+    b.label:SetTextColor(Th.dim[1], Th.dim[2], Th.dim[3])
+  else
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(13, 13)
+    b.icon:SetPoint("CENTER")
+  end
+  b:SetScript("OnEnter", function(self)
+    if self.label then self.label:SetTextColor(1, 1, 1) end
+    if self.icon then self.icon:SetVertexColor(1, 1, 1, 1) end
+    if self.tip then
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine(self.tip, 1, 1, 1)
+      GameTooltip:Show()
+    end
+  end)
+  b:SetScript("OnLeave", function(self)
+    if self.label then self.label:SetTextColor(Th.dim[1], Th.dim[2], Th.dim[3]) end
+    if self.icon then self.icon:SetVertexColor(Th.dim[1], Th.dim[2], Th.dim[3], 1) end
+    GameTooltip:Hide()
+  end)
+  b:SetScript("OnClick", onClick)
+  return b
+end
+
+-- generic row (created only when needed: no fixed limit)
+local function newRow()
+  local r = CreateFrame("Button", nil, f.body)
+  r:SetWidth(W - 2)
+  r.bg = solid(r, "BACKGROUND", { 0, 0, 0, 0 })
+  r.bg:SetPoint("TOPLEFT", 6, 0)
+  r.bg:SetPoint("BOTTOMRIGHT", -6, 0)
+  r.accent = solid(r, "ARTWORK", Th.gold)
+  r.accent:SetPoint("TOPLEFT", 6, 0)
+  r.accent:SetPoint("BOTTOMLEFT", 6, 0)
+  r.accent:SetWidth(3)
+  r.iconBg = r:CreateTexture(nil, "BORDER")
+  r.iconBg:SetTexture(Sk.M("disc"))
+  r.iconBg:SetSize(20, 20)
+  r.icon = r:CreateTexture(nil, "ARTWORK")
+  r.icon:SetSize(13, 13)
+  r.left = fs(r, 12, "", "GameFontHighlight")
+  r.sub = fs(r, 10)
+  r.right = fs(r, 11)
+  r.right:SetJustifyH("RIGHT")
+  r.count = fs(r, 11)
+  r.count:SetJustifyH("RIGHT")
+  r.pill = Sk.Pill(r, "BORDER")
+  r.pbg = solid(r, "ARTWORK", { 1, 1, 1, 0.12 })
+  r.pfg = solid(r, "OVERLAY", Th.gold)
+  r.boxO = solid(r, "ARTWORK", Th.dim2)
+  r.boxO:SetSize(12, 12)
+  r.boxI = solid(r, "OVERLAY", Th.bg)
+  r.boxI:SetSize(10, 10)
+  r.boxI:SetPoint("CENTER", r.boxO, "CENTER")
+  r.check = r:CreateTexture(nil, "OVERLAY")
+  r.check:SetSize(13, 13)
+  r.close = iconButton(r, 14, function(self)
+    if self.qid then G.dismissed[self.qid] = true end
+    if self.detour then OFA.Arrow.Detour(nil) end
+    UI.Refresh()
+  end, "x")
+  r:SetScript("OnEnter", function(self)
+    if self.hl then self.bg:SetColorTexture(1, 1, 1, 0.05) end
+    if self.q and OFA.HintTip then OFA.HintTip.Show(self, self.q, self.state, "ANCHOR_LEFT") end
+  end)
+  r:SetScript("OnLeave", function(self)
+    self.bg:SetColorTexture(self.bgc[1], self.bgc[2], self.bgc[3], self.bgc[4])
+    if OFA.HintTip then OFA.HintTip.Hide() end
+  end)
+  r:SetScript("OnClick", function(self)
+    if type(self.target) == "table" then OFA.Arrow.PointTo(self.target) end
+  end)
+  return r
+end
+
+local rows, used = {}, 0
+local function row()
+  used = used + 1
+  local r = rows[used]
+  if not r then r = newRow(); rows[used] = r end
+  return r
+end
+
+local function hexc(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
+
+-- draws a row: o = { icon, iconColor, text, color, size, sub, right, rightColor, box = nil|false|true,
+--                    count = "4/10", frac = 0.4, accent, bg, indent, q, state, target, close = qid|"detour", hl, h }
+-- The style (Skin) decides icon circle, checkbox side, counter pill / inline / right, current-row look, progress bar.
+local function put(y, o)
+  local r = row()
+  local S = Sk.Get()
+  local x = 12 + (o.indent or 0)
+  local size = o.size or 12
+  if S.bigCurrent and o.count and o.accent and not o.box then size = size + 2 end
+  r.bgc = o.bg or ((o.accent and S.current) or { 0, 0, 0, 0 })
+  r.bg:SetColorTexture(r.bgc[1], r.bgc[2], r.bgc[3], r.bgc[4] or 1)
+  if o.accent and S.accent then r.accent:Show() else r.accent:Hide() end
+  r.iconBg:Hide(); r.icon:Hide(); r.check:Hide()
+  r.boxO:Hide(); r.boxI:Hide(); r.close:Hide(); r.count:SetText(""); r.pill:Hide(); r.pbg:Hide(); r.pfg:Hide()
+  local done = o.box == true
+
+  -- left side: checkbox (Classic) or icon (Night: inside a circle)
+  if S.checkLeft and o.box ~= nil then
+    if done then
+      Th.SetIcon(r.check, "check", Th.green)
+      r.check:ClearAllPoints(); r.check:SetPoint("TOPLEFT", x, -4); r.check:Show()
+    else
+      r.boxO:SetColorTexture(0.66, 0.54, 0.30, 1)
+      r.boxI:SetColorTexture(0.09, 0.06, 0.04, 1)
+      r.boxO:ClearAllPoints(); r.boxO:SetPoint("TOPLEFT", x, -4); r.boxO:Show(); r.boxI:Show()
+    end
+    x = x + 19
+  elseif o.icon and not (S.noIcons and o.box ~= nil) then
+    Th.SetIcon(r.icon, o.icon, o.iconColor)
+    r.icon:ClearAllPoints()
+    if S.iconCircle then
+      r.iconBg:SetVertexColor(S.iconCircle[1], S.iconCircle[2], S.iconCircle[3], S.iconCircle[4] or 1)
+      r.iconBg:ClearAllPoints(); r.iconBg:SetPoint("TOPLEFT", x - 1, -1); r.iconBg:Show()
+      r.icon:SetPoint("CENTER", r.iconBg, "CENTER")
+      x = x + 25
+    else
+      r.icon:SetPoint("TOPLEFT", x, -4)
+      x = x + 19
+    end
+    r.icon:Show()
+  end
+
+  -- right side: tick when done, else counter (pill / big / inline) or checkbox
+  local rightW = 0
+  local text = o.text or ""
+  if done and not S.checkLeft then
+    Th.SetIcon(r.check, "check", Th.green)
+    r.check:ClearAllPoints(); r.check:SetPoint("TOPRIGHT", -12, -4); r.check:Show()
+    rightW = 20
+  elseif o.count and not done then
+    if S.countInline then
+      text = text .. "   " .. hexc(S.countInline) .. o.count .. "|r"
+    else
+      Sk.Font(r.count, S.countRight and size or 10, "")
+      r.count:SetText(o.count)
+      local cc = S.countRight or S.countColor or Th.gold
+      r.count:SetTextColor(cc[1], cc[2], cc[3], cc[4] or 1)
+      r.count:ClearAllPoints()
+      local cw = (r.count.GetStringWidth and r.count:GetStringWidth()) or 24
+      if type(cw) ~= "number" or cw <= 0 then cw = 24 end
+      if S.countPill then
+        local pw = cw + 14
+        r.pill:Color(S.countPill); r.pill:Place(r, "TOPRIGHT", -12 - pw, -2, pw, 16)
+        r.count:SetPoint("TOPRIGHT", -19, -4)
+        rightW = pw + 4
+      else
+        r.count:SetPoint("TOPRIGHT", -12, -3)
+        rightW = cw + 6
+      end
+    end
+  elseif o.box ~= nil and not S.checkLeft then
+    r.boxO:SetColorTexture(Th.dim2[1], Th.dim2[2], Th.dim2[3], 1)
+    local ib = (S.bg or Th.bg)
+    r.boxI:SetColorTexture(ib[1], ib[2], ib[3], 1)
+    r.boxO:ClearAllPoints(); r.boxO:SetPoint("TOPRIGHT", -12, -4); r.boxO:Show(); r.boxI:Show()
+    rightW = 18
+  end
+  if o.close then
+    r.close:ClearAllPoints()
+    r.close:SetPoint("TOPRIGHT", -8 - rightW, -2)
+    r.close.qid = type(o.close) == "number" and o.close or nil
+    r.close.detour = o.close == "detour"
+    r.close:Show()
+    rightW = rightW + 16
+  end
+  r.right:SetText(o.right or "")
+  if o.right then
+    r.right:ClearAllPoints()
+    r.right:SetPoint("TOPRIGHT", -(12 + rightW), -4)
+    local rc = o.rightColor or Th.dim
+    r.right:SetTextColor(rc[1], rc[2], rc[3])
+    rightW = rightW + 58
+  end
+
+  Sk.Font(r.left, size)
+  r.left:ClearAllPoints()
+  r.left:SetPoint("TOPLEFT", x, -3)
+  r.left:SetWidth(W - x - 12 - rightW)
+  r.left:SetText(text)
+  local c = o.color or S.text or Th.text
+  if done then c = Th.dim2 end
+  r.left:SetTextColor(c[1], c[2], c[3])
+  local h = o.h or (size + 9)
+  if o.sub and o.sub ~= "" then
+    Sk.Font(r.sub, 10)
+    r.sub:ClearAllPoints()
+    r.sub:SetPoint("TOPLEFT", x, -(size + 6))
+    r.sub:SetWidth(W - x - 14)
+    r.sub:SetText(o.sub)
+    local sc = S.sub or Th.dim2
+    r.sub:SetTextColor(sc[1], sc[2], sc[3])
+    r.sub:Show()
+    h = h + 13
+  else
+    r.sub:Hide()
+  end
+  -- thin progress under each objective (Glass)
+  if S.progress and o.frac and not done then
+    r.pbg:ClearAllPoints(); r.pbg:SetPoint("TOPLEFT", x, -h); r.pbg:SetSize(W - x - 12, 2); r.pbg:Show()
+    r.pfg:SetColorTexture(S.countRight[1], S.countRight[2], S.countRight[3], 1)
+    r.pfg:ClearAllPoints(); r.pfg:SetPoint("TOPLEFT", x, -h); r.pfg:SetSize(math.max(1, (W - x - 12) * o.frac), 2); r.pfg:Show()
+    h = h + 7
+  end
+  r.q, r.state, r.target, r.hl = o.q, o.state, o.target, o.hl ~= false
+  r:SetHeight(h)
+  r:ClearAllPoints()
+  r:SetPoint("TOPLEFT", f.body, "TOPLEFT", 1, y)
+  r:Show()
+  return y - h - ((o.accent and S.current) and 3 or 0)
+end
+
+local function sep(y)
+  local S = Sk.Get()
+  local r = row()
+  local c = S.divider or Th.sep
+  r.bgc = c
+  r.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+  r.accent:Hide(); r.icon:Hide(); r.iconBg:Hide(); r.boxO:Hide(); r.boxI:Hide(); r.close:Hide(); r.check:Hide()
+  r.pill:Hide(); r.pbg:Hide(); r.pfg:Hide(); r.count:SetText("")
+  r.left:SetText(""); r.right:SetText(""); r.sub:Hide()
+  r.q, r.target, r.hl = nil, nil, false
+  r:SetHeight(1)
+  r:ClearAllPoints()
+  r:SetPoint("TOPLEFT", f.body, "TOPLEFT", 8, y - 4)
+  r:SetWidth(W - 16)
+  r:Show()
+  return y - 9
+end
+
+---------------------------------------------------------------- texts
+local function compact(n)
+  if n >= 10000 then return (string.format("%.1fk", n / 1000)) end
+  if n >= 1000 then return (string.format("%.1fk", n / 1000)) end
+  return tostring(math.floor(n + 0.5))
+end
+
+local function hm(sec)
+  sec = math.floor(sec)
+  if sec >= 3600 then return string.format("%dh %02dm", math.floor(sec / 3600), math.floor(sec / 60) % 60) end
+  return string.format("%dm", math.max(1, math.floor(sec / 60)))
+end
+
+local function questName(q, ctx)
+  local r, g, b = P.DiffColor(P.Level(q, ctx), ctx.level, ctx.greenRange)
+  return Q .. string.format("|cff%02x%02x%02x", r * 255, g * 255, b * 255) .. q.name .. "|r" .. OFFC
+end
+
+local DUNGEON_LINES = 5
+local VERB = { kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" }
+local OBJ_ICON = { kill = "kill", item = "item", obj = "pin", trigger = "pin" }
+local OBJ_COLOR = { kill = Th.NPC, item = Th.ITEM, obj = Th.TEXT, trigger = Th.TEXT }
+
+-- objectives of a quest in progress: from the log (real text and counters) with the type taken from the database
+local function objectives(q, ctx)
+  local act = ctx.active[q.id]
+  local live = act and act.objectives
+  local out = {}
+  local n = math.max(live and #live or 0, #(q.o or {}))
+  for i = 1, n do
+    local o = q.o and q.o[i]
+    local t = o and o.t or "kill"
+    local text, cnt, st
+    if live and live[i] then
+      text, cnt, st = UI.ObjectiveLine(live[i])
+    else
+      text, cnt, st = (o and o.name) or "?", "", 0
+    end
+    if t == "kill" then text = text:gsub("%s+slain$", ""):gsub("%s+killed$", "") end
+    out[#out + 1] = { t = t, text = text, cnt = cnt, done = st == 2, spots = o and o.p, c = o and o.c,
+      buy = o and o.buy, vendor = o and o.vendor }
+  end
+  return out
+end
+
+local function spotsOf(q, ctx)
+  local list = {}
+  for _, ob in ipairs(objectives(q, ctx)) do
+    if not ob.done then
+      for _, p in ipairs(ob.spots or (ob.c and { ob.c }) or {}) do list[#list + 1] = p end
+    end
+  end
+  return list
+end
+
+local function nearestSpot(spots, pos, z)
+  local best, bd, bi
+  for i, p in ipairs(spots) do
+    local d = (pos and pos.z == z) and OFA.Router.dist(pos, { z = z, x = p[1], y = p[2] }) or i
+    if not bd or d < bd then best, bd, bi = p, d, i end
+  end
+  return best, bi
+end
+
+---------------------------------------------------------------- building the box
+local function arrowGoalFor(it, ctx, pos)
+  local q = it.q and OFA.Data.quests[it.q]
+  if it.kind == "dungeon" then
+    local d = OFA.DungeonById[it.inst]
+    return d and { z = d.entrance.z, x = d.entrance.x, y = d.entrance.y, text = "Dungeon: " .. d.name }
+  end
+  if not q then return nil end
+  if it.kind == "pickup" and q.P then
+    return { z = q.P.z, x = q.P.x, y = q.P.y, text = "Pick up " .. Q .. q.name .. OFFC }
+  elseif it.kind == "turnin" and q.F then
+    return { z = q.F.z, x = q.F.x, y = q.F.y, text = "Turn in " .. Q .. q.name .. OFFC }
+  elseif it.kind == "objective" then
+    local spots = spotsOf(q, ctx)
+    local first
+    for _, ob in ipairs(objectives(q, ctx)) do if not ob.done then first = ob; break end end
+    local text = first and ((VERB[first.t] or "") .. " " .. first.text) or q.name
+    if #spots > 0 and q.oz then
+      local sp, si = nearestSpot(spots, pos, q.oz)
+      return { z = q.oz, x = sp[1], y = sp[2], text = text, spots = spots, spot = si }
+    end
+    local pt = q.O or q.P
+    return pt and { z = pt.z, x = pt.x, y = pt.y, text = text }
+  end
+end
+
+local lastGoalKey
+function UI.Refresh()
+  if not f then return end
+  local plan, ctx = OFA.plan, OFA.ctx
+  used = 0
+  if not (plan and ctx) then
+    for _, r in ipairs(rows) do r:Hide() end
+    return
+  end
+  local pos = OFA.GetPlayerPos()
+  local stop, idx, total = G.Shown()
+  local zoneN = stop and OFA.Zones[stop.z]
+  do
+    local S = Sk.Get()
+    local t = zoneN and zoneN.name or "SousouPath"
+    if S.upper then t = t:upper() end
+    if zoneN and S.range then t = t .. "  " .. Th.DIM .. zoneN.min .. "-" .. zoneN.max .. "|r"
+    elseif zoneN and not S.upper and not S.titleFont then t = string.format("%s (%d-%d)", t, zoneN.min, zoneN.max) end
+    f.title:SetText(t)
+  end
+  f.counter:SetText(total > 0 and string.format("%d / %d", idx, total) or "0 / 0")
+  local y = -2
+
+  if not f.collapsed then
+    -- detour (nearby services)
+    local dt = OFA.Arrow.GetDetour()
+    if dt then
+      local dd = pos and pos.z == dt.z and OFA.Router.dist(pos, dt) or nil
+      y = put(y, { icon = "pin", iconColor = Th.npc, text = Th.NPC .. dt.name .. "|r", sub = "Detour: " .. (G.SERVICE_LABEL[dt.kind] or "") .. (dt.sub and (" - " .. dt.sub) or ""),
+        right = dd and string.format("%d yd", dd) or nil, bg = Th.nearBg, close = "detour", target = dt })
+    end
+
+    if plan.capped then
+      y = put(y, { text = "Max level", color = Th.dim, sub = L.capped })
+    elseif not stop then
+      y = put(y, { text = U.count(ctx.zones) == 0 and L.unsupported or L.no_step, color = Th.dim })
+    else
+      -- one line per action, checkbox on the right (like a guide step). No title row: the arrow shows where to go.
+      local here = pos and pos.z == stop.z
+      local function whereText(pt)
+        if not (pt and pos and pos.z == pt.z) then return nil end
+        local d = OFA.Router.dist(pos, pt)
+        if not d or d > 1e8 then return nil end
+        return string.format("%d yd %s", d, OFA.Hints.Compass(pos, pt))
+      end
+      -- objectives: distance to the NEAREST spot still to do (not to the centre of the area)
+      local function whereObj(q)
+        if not (pos and q.oz and pos.z == q.oz) then return nil end
+        local best, bp
+        for _, p in ipairs(spotsOf(q, ctx)) do
+          local d = OFA.Router.dist(pos, { z = q.oz, x = p[1], y = p[2] })
+          if not best or d < best then best, bp = d, p end
+        end
+        if not best then return whereText(q.O) end
+        if best <= 60 then return "you are in the area" end
+        return string.format("%d yd %s", best, OFA.Hints.Compass(pos, { z = q.oz, x = bp[1], y = bp[2] }))
+      end
+
+      -- travel if the stop is in another zone: a single line
+      if pos and not here then
+        local j = OFA.Router.Journey(pos.z, stop.z)
+        if j and #j.zones > 1 then
+          local via = {}
+          for i = 1, #j.modes do
+            local m = j.modes[i]
+            if m and m ~= "walk" then via[#via + 1] = OFA.Hints.MODE[m] end
+          end
+          y = put(y, { icon = "chevron", iconColor = Th.gold, size = 12,
+            text = "Travel to " .. (zoneN and zoneN.name or "?") .. (#via > 0 and (Th.DIM .. "  (" .. table.concat(via, ", ") .. ")|r") or ""),
+            right = "~" .. hm(j.seconds), rightColor = Th.dim, hl = false, target = { z = stop.z, x = stop.x, y = stop.y } })
+        end
+      end
+
+      local current, lastWho
+      for _, it in ipairs(stop.items) do
+        local q = it.q and OFA.Data.quests[it.q]
+        local done = G.ItemDone(it, ctx)
+        local isCurrent = (not done) and (not current) and idx == 1
+        if isCurrent then current = it end
+        local dimc = done and Th.dim2 or nil
+        if (it.kind == "pickup" or it.kind == "turnin") and q then
+          local who = it.kind == "pickup" and (q.s and q.s.n) or (q.f and q.f.n)
+          local pt = it.kind == "pickup" and q.P or q.F
+          if who and who ~= lastWho then
+            lastWho = who
+            y = put(y, { icon = "npc", iconColor = Th.npc, text = "Talk to " .. Th.NPC .. who .. "|r", size = 13,
+              right = whereText(pt), hl = false, target = pt })
+          end
+          y = put(y, { indent = 19, text = (it.kind == "pickup" and "Accept " or "Turn in ") .. questName(q, ctx), color = dimc,
+            box = done, accent = isCurrent, q = q, state = it.kind == "pickup" and "todo" or "ready", target = pt })
+        elseif it.kind == "objective" and q then
+          lastWho = nil
+          local obs = objectives(q, ctx)
+          for k, ob in ipairs(obs) do
+            local fin = done or ob.done
+            local cc = OBJ_COLOR[ob.t] or Th.TEXT
+            local verb = ob.buy and "Buy" or (VERB[ob.t] or "")
+            local text = verb .. " " .. (fin and ob.text or (cc .. ob.text .. "|r"))
+            local have, need = (ob.cnt or ""):match("^(%d+)/(%d+)$")
+            local frac = have and tonumber(need) > 0 and (tonumber(have) / tonumber(need)) or nil
+            local subt
+            if k == #obs and not fin then
+              local w = isCurrent and whereObj(q) or nil
+              subt = q.name .. ((ob.buy and ob.vendor) and ("  \194\183  from " .. ob.vendor) or "") .. (w and ("  \194\183  " .. w) or "")
+            end
+            local ic = (ob.t == "kill" and Th.npc) or (ob.t == "item" and Th.item) or Th.gold
+            y = put(y, { icon = OBJ_ICON[ob.t] or "pin", iconColor = fin and Th.green or ic, text = text,
+              count = (ob.cnt ~= "" and ob.cnt) or nil, frac = frac,
+              sub = subt, box = fin, accent = isCurrent and k == 1, q = q, state = "doing", target = q.O })
+          end
+        elseif it.kind == "dungeon" then
+          -- dungeon: entrance on top, then the objectives of its quests (max DUNGEON_LINES lines, the rest summed up)
+          lastWho = nil
+          local d = OFA.DungeonById[it.inst]
+          local ent = d and d.entrance
+          local qs = it.quests or {}
+          y = put(y, { icon = "chevron", iconColor = done and Th.green or { 1, 0.55, 0.3 }, text = "Enter " .. it.name, size = 13,
+            color = dimc, right = whereText(ent), sub = string.format("%d %s  \194\183  group needed", #qs, #qs == 1 and "quest" or "quests"),
+            box = done or nil, accent = isCurrent, hl = false, target = ent })
+          local shown, more = 0, 0
+          for _, qid in ipairs(qs) do
+            local q = OFA.Data.quests[qid]
+            if q then
+              local act = ctx.active[qid]
+              if ctx.completed[qid] then
+                -- turned in already: nothing to show
+              elseif not act then
+                if shown < DUNGEON_LINES then
+                  y = put(y, { indent = 19, text = "Pick up " .. questName(q, ctx) .. " first", size = 11, color = Th.dim,
+                    sub = q.s and q.s.n or nil, q = q, state = "todo", target = q.P })
+                  shown = shown + 1
+                else more = more + 1 end
+              else
+                local obs = objectives(q, ctx)
+                for k, ob in ipairs(obs) do
+                  if shown < DUNGEON_LINES then
+                    local fin = act.complete or ob.done
+                    local have, need = (ob.cnt or ""):match("^(%d+)/(%d+)$")
+                    local cc = OBJ_COLOR[ob.t] or Th.TEXT
+                    local ic = (ob.t == "kill" and Th.npc) or (ob.t == "item" and Th.item) or Th.gold
+                    y = put(y, { indent = 19, icon = OBJ_ICON[ob.t] or "pin", iconColor = fin and Th.green or ic, size = 11,
+                      text = (VERB[ob.t] or "") .. " " .. (fin and ob.text or (cc .. ob.text .. "|r")),
+                      count = (ob.cnt ~= "" and ob.cnt) or nil, frac = have and tonumber(need) > 0 and (tonumber(have) / tonumber(need)) or nil,
+                      sub = (k == #obs and not fin) and q.name or nil, box = fin, q = q, state = "doing" })
+                    shown = shown + 1
+                  else more = more + 1 end
+                end
+              end
+            end
+          end
+          if more > 0 then
+            y = put(y, { indent = 19, text = string.format("+%d more", more), size = 10, color = Th.dim2, hl = false })
+          end
+        end
+      end
+
+      -- arrow: on the current objective of the stop (or on the browsed stop)
+      local goalItem = current
+      if not goalItem then
+        for _, it in ipairs(stop.items) do if not G.ItemDone(it, ctx) then goalItem = it; break end end
+      end
+      local goal = goalItem and arrowGoalFor(goalItem, ctx, pos) or { z = stop.z, x = stop.x, y = stop.y, text = stop.title }
+      local gk = goal and (tostring(goal.z) .. (goal.text or "") .. tostring(goalItem and goalItem.q))
+      if gk ~= lastGoalKey then
+        lastGoalKey = gk
+        OFA.Arrow.SetGoal(goal)
+      end
+
+      -- while you're here (optional, off by default: it competes with the step)
+      if idx == 1 and SousouPathDB and SousouPathDB.nearby then
+        local near = G.Nearby(ctx, pos)
+        if #near > 0 then
+          y = sep(y)
+          for _, n in ipairs(near) do
+            local q = n.q
+            local text, icon
+            if n.kind == "turnin" then
+              icon, text = "turnin", "Turn in " .. questName(q, ctx)
+            else
+              icon = OBJ_ICON[n.kind] or "pin"
+              text = (VERB[n.kind] or "") .. " " .. n.text .. ((n.have and n.need) and (" " .. n.have .. "/" .. n.need) or "")
+            end
+            y = put(y, { icon = icon, iconColor = Th.dim, text = text, size = 11, color = Th.dim,
+              right = string.format("%d yd", n.dist), close = q.id, q = q,
+              state = n.kind == "turnin" and "ready" or "doing", target = n.pt })
+          end
+        end
+      end
+
+      -- quest log almost full: which old quests can go (grey and not used by the route)
+      if idx == 1 and ctx.logMax and ctx.logUsed and ctx.logUsed >= ctx.logMax - 1 then
+        local old = UI.OldQuests(ctx, plan)
+        local names = {}
+        for i = 1, math.min(2, #old) do names[i] = old[i].name end
+        y = put(y - 2, { icon = "pin", iconColor = { 1, 0.55, 0.3 }, size = 11, color = { 1, 0.72, 0.45 },
+          text = string.format("Quest log %d/%d", ctx.logUsed, ctx.logMax),
+          sub = #old > 0 and ("Abandon old quests: " .. table.concat(names, ", ") .. (#old > 2 and string.format(" +%d", #old - 2) or ""))
+            or "Full: the route will not pick up new quests until you free some slots", hl = false })
+      end
+
+      -- next stop: one dim line
+      if idx == 1 then
+        local nxt = G.Next()
+        if nxt then
+          y = put(y - 2, { text = "Next: " .. nxt.title, size = 11, color = Th.dim2,
+            target = { z = nxt.z, x = nxt.x, y = nxt.y } })
+        end
+      end
+    end
+
+    -- pace and level bar
+    local S = Sk.Get()
+    y = sep(y)
+    local now = GetTime and GetTime() or 0
+    local rate = G.XPRate(now)
+    local est = false
+    if not rate and plan.seconds and plan.seconds > 0 then
+      rate = (plan.xp * (1 + (OFA.Router.MOB_XP_FACTOR or 0))) / plan.seconds * 3600
+      est = true
+    end
+    local parts = {}
+    if rate and rate > 0 and not plan.capped then
+      parts[#parts + 1] = (est and "~" or "") .. compact(rate) .. " XP/h"
+      if ctx.xpMax and ctx.xp then parts[#parts + 1] = hm((ctx.xpMax - ctx.xp) / rate * 3600) .. " to lvl " .. (ctx.level + 1) end
+    end
+    local frac = (ctx.xpMax and ctx.xpMax > 0) and math.min(1, (ctx.xp or 0) / ctx.xpMax) or 0
+    local B = S.bar
+    local bw = W - 24
+    local by = y - 4
+    -- bar first, text below (all styles)
+    if B.edge then
+      f.barEdge:Color(B.edge); f.barEdge:Place(f.body, "TOPLEFT", 11, by + 1, bw + 2, B.h + 2, false); f.barEdge:Show()
+    else
+      f.barEdge:Hide()
+    end
+    f.barBgP:Color(B.bg); f.barBgP:Place(f.body, "TOPLEFT", 12, by, bw, B.h, B.round); f.barBgP:Show()
+    f.barP:Color(B.color)
+    if frac > 0 then f.barP:Place(f.body, "TOPLEFT", 12, by, math.max(B.round and B.h or 1, bw * frac), B.h, B.round); f.barP:Show() else f.barP:Hide() end
+    for i, t in ipairs(f.ticks) do
+      if B.ticks then
+        t:ClearAllPoints(); t:SetPoint("TOPLEFT", f.body, "TOPLEFT", 12 + math.floor(bw * i / 10), by); t:SetSize(1, B.h); t:Show()
+      else
+        t:Hide()
+      end
+    end
+    local ty = by - B.h - 5
+    f.info:SetText(table.concat(parts, "  \194\183  "))
+    Sk.Font(f.info, 10)
+    local ic = S.sub or Th.dim2
+    f.info:SetTextColor(ic[1], ic[2], ic[3])
+    f.info:ClearAllPoints()
+    f.info:SetPoint("TOPLEFT", f.body, "TOPLEFT", 12, ty)
+    f.pct:SetText(string.format("%d%%", frac * 100))
+    Sk.Font(f.pct, 10)
+    f.pct:ClearAllPoints()
+    f.pct:SetPoint("TOPRIGHT", f.body, "TOPRIGHT", -12, ty)
+    f.info:Show(); f.pct:Show(); f.paceIcon:Hide()
+    y = ty - 18
+  else
+    f.info:Hide(); f.paceIcon:Hide(); f.pct:Hide(); f.barBgP:Hide(); f.barP:Hide(); f.barEdge:Hide()
+    for _, t in ipairs(f.ticks) do t:Hide() end
+  end
+
+  for i = used + 1, #rows do rows[i]:Hide() end
+  local bodyH = f.collapsed and 0 or -y
+  f.body:SetHeight(math.max(1, bodyH))
+  f:SetHeight(34 + bodyH)
+  if f.collapsed then f.body:Hide() else f.body:Show() end
+end
+
+---------------------------------------------------------------- "..." menu
+local menu
+local function menuButton(text, y, onClick, sub)
+  local b = CreateFrame("Button", nil, menu)
+  b:SetSize(190, 18)
+  b:SetPoint("TOPLEFT", 6, y)
+  b.hl = solid(b, "BACKGROUND", { 1, 1, 1, 0 })
+  b.hl:SetAllPoints()
+  b.t = fs(b, 11)
+  b.t:SetPoint("LEFT", 6, 0)
+  b.t:SetText(text)
+  if sub then b.t:SetTextColor(Th.dim[1], Th.dim[2], Th.dim[3]) end
+  b:SetScript("OnEnter", function() b.hl:SetColorTexture(1, 1, 1, 0.06) end)
+  b:SetScript("OnLeave", function() b.hl:SetColorTexture(1, 1, 1, 0) end)
+  b:SetScript("OnClick", function() menu:Hide(); onClick() end)
+  return b
+end
+
+local function buildMenu()
+  menu = CreateFrame("Frame", "SousouPathMenu", UIParent, "BackdropTemplate")
+  menu:SetFrameStrata("DIALOG")
+  if menu.SetBackdrop then
+    menu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    menu:SetBackdropColor(Th.bg[1], Th.bg[2], Th.bg[3], 0.98)
+    menu:SetBackdropBorderColor(Th.edge[1], Th.edge[2], Th.edge[3], 1)
+  end
+  local y = -6
+  menuButton("Skip this stop", y, function() SlashCmdList["SOUSOUPATH"]("skip") end); y = y - 19
+  menuButton("Mark this stop on the map", y, function()
+    local st = G.Shown()
+    if st then OFA.Arrow.PointTo(st) end
+  end); y = y - 19
+  local nearB = menuButton("Show nearby objectives", y, function()
+    SousouPathDB.nearby = not SousouPathDB.nearby
+    UI.Refresh()
+  end); y = y - 19
+  local line0 = solid(menu, "ARTWORK", Th.sep)
+  line0:SetPoint("TOPLEFT", 10, y - 3)
+  line0:SetSize(186, 1)
+  y = y - 10
+  local head = fs(menu, 10)
+  head:SetPoint("TOPLEFT", 12, y)
+  head:SetText("NEARBY SERVICES")
+  head:SetTextColor(Th.gold[1], Th.gold[2], Th.gold[3])
+  y = y - 16
+  for _, kind in ipairs(G.SERVICE_ORDER) do
+    menuButton(G.SERVICE_LABEL[kind], y, function()
+      local ctx = OFA.ctx
+      local pos = OFA.GetPlayerPos()
+      local s = ctx and G.NearestService(kind, ctx, pos)
+      if s then
+        OFA.Arrow.Detour(s)
+      else
+        OFA.Say("no known " .. G.SERVICE_LABEL[kind]:lower() .. " nearby")
+      end
+    end)
+    y = y - 19
+  end
+  local line = solid(menu, "ARTWORK", Th.sep)
+  line:SetPoint("TOPLEFT", 10, y - 3)
+  line:SetSize(186, 1)
+  y = y - 8
+  menuButton("Open the route", y, function() OFA.Window.Toggle("route") end); y = y - 19
+  menuButton("Options", y, function() OFA.Window.Toggle("options") end); y = y - 19
+  menuButton("Hide the box", y, function() UI.Hide() end); y = y - 19
+  menu:SetSize(202, -y + 6)
+  menu:Hide()
+  menu:SetScript("OnShow", function(self)
+    nearB.t:SetText(((SousouPathDB and SousouPathDB.nearby) and "Hide" or "Show") .. " nearby objectives")
+    self.t = 0
+    self:SetScript("OnUpdate", function(m, el)
+      m.t = m.t + el
+      if m.t > 0.5 and not m:IsMouseOver() and not (f.more and f.more:IsMouseOver()) then m:Hide() end
+    end)
+  end)
+end
+
+---------------------------------------------------------------- creation
+local function savePos(self)
+  local l, t = self:GetLeft(), self:GetTop()
+  if type(l) == "number" and type(t) == "number" and SousouPathDB then SousouPathDB.pos = { "TOPLEFT", "BOTTOMLEFT", l, t } end
+end
+
+function UI.Create()
+  if f then return f end
+  f = CreateFrame("Frame", "SousouPathFrame", UIParent, "BackdropTemplate")
+  f:SetSize(W, 120)
+  f:SetFrameStrata("MEDIUM")
+  f:SetClampedToScreen(true)
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", function(self) if not (SousouPathDB and SousouPathDB.locked) then self:StartMoving() end end)
+  f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePos(self) end)
+  -- frame pieces for every style; UI.ApplySkin shows the ones of the chosen style
+  f.sk = {
+    shadow = Sk.Slice(f, "BACKGROUND", -8, "shadow", 64, 24, 14),
+    fill = Sk.Round(f, "BACKGROUND", -7),
+    parch = f:CreateTexture(nil, "BACKGROUND"),
+    line = Sk.RoundLine(f, "BORDER", 1),
+    frame = Sk.Slice(f, "BORDER", 2, "frame_b", 64, 16, 2),
+  }
+  f.sk.parch:SetDrawLayer("BACKGROUND", -6)
+  f.sk.parch:SetTexture(Sk.M("parchment"))
+  f.sk.parch:SetPoint("TOPLEFT", 3, -3)
+  f.sk.parch:SetPoint("BOTTOMRIGHT", -3, 3)
+  local pos = SousouPathDB and SousouPathDB.pos
+  f:ClearAllPoints()
+  if pos and pos[1] == "TOPLEFT" then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[3], pos[4])
+  else f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -40, -220) end
+
+  -- header (tab): click = collapse / expand
+  f.head = CreateFrame("Button", nil, f)
+  f.head:SetPoint("TOPLEFT", 1, -1)
+  f.head:SetPoint("TOPRIGHT", -1, -1)
+  f.head:SetHeight(28)
+  f.head.fill = Sk.Round(f, "BACKGROUND", -5, true)
+  f.head.line = solid(f.head, "ARTWORK", Th.gold)
+  f.head.line:SetHeight(1)
+  f.head.diamond = f.head:CreateTexture(nil, "OVERLAY")
+  f.head.diamond:SetTexture(Sk.M("diamond"))
+  f.head.diamond:SetSize(9, 9)
+  f.head.diamond:SetPoint("CENTER", f.head, "BOTTOM", 0, 0)
+  f.counterPill = Sk.Pill(f.head, "ARTWORK")
+  f.head.icon = f.head:CreateTexture(nil, "ARTWORK")
+  f.head.icon:SetSize(11, 11)
+  f.head.icon:SetPoint("LEFT", 9, 0)
+  Th.SetIcon(f.head.icon, "chevron", Th.gold)
+  f.title = fs(f.head, 11)
+  f.title:SetPoint("LEFT", 26, 0)
+  f.title:SetWidth(W - 140)
+  f.head:RegisterForDrag("LeftButton")
+  f.head:SetScript("OnDragStart", function() if not (SousouPathDB and SousouPathDB.locked) then f:StartMoving() end end)
+  f.head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); savePos(f) end)
+  f.head:SetScript("OnClick", function()
+    f.collapsed = not f.collapsed
+    if SousouPathDB then SousouPathDB.collapsed = f.collapsed end
+    UI.Refresh()
+  end)
+
+  -- navigation in the header bar: < n / N >  and the "..." menu (skip, marker, services, window)
+  f.more = iconButton(f.head, 22, function()
+    if not menu then buildMenu() end
+    if menu:IsShown() then menu:Hide() else
+      menu:ClearAllPoints()
+      menu:SetPoint("TOPRIGHT", f.more, "BOTTOMRIGHT", 0, -2)
+      menu:Show()
+    end
+  end, "...")
+  f.more:SetPoint("RIGHT", -4, 0)
+  f.nextB = iconButton(f.head, 16, function() G.Browse(1); lastGoalKey = nil; UI.Refresh() end, ">")
+  f.nextB:SetPoint("RIGHT", f.more, "LEFT", -2, 0)
+  f.counter = fs(f.head, 10)
+  f.counter:SetPoint("RIGHT", f.nextB, "LEFT", -1, 0)
+  f.counter:SetWidth(42)
+  f.counter:SetJustifyH("CENTER")
+  f.counter:SetTextColor(Th.dim[1], Th.dim[2], Th.dim[3])
+  f.prev = iconButton(f.head, 16, function() G.Browse(-1); lastGoalKey = nil; UI.Refresh() end, "<")
+  f.prev:SetPoint("RIGHT", f.counter, "LEFT", -1, 0)
+  local hl = f.head:GetFrameLevel()
+  if type(hl) == "number" then for _, b in ipairs({ f.more, f.nextB, f.prev }) do b:SetFrameLevel(hl + 2) end end
+
+  f.body = CreateFrame("Frame", nil, f)
+  f.body:SetPoint("TOPLEFT", 0, -34)
+  f.body:SetPoint("TOPRIGHT", 0, -34)
+  f.body:SetHeight(1)
+
+  f.info = fs(f.body, 10)
+  f.info:SetWidth(W - 40)
+  f.info:SetTextColor(Th.dim2[1], Th.dim2[2], Th.dim2[3])
+  f.paceIcon = f.body:CreateTexture(nil, "ARTWORK")
+  f.paceIcon:SetSize(11, 11)
+  Th.SetIcon(f.paceIcon, "chevron", Th.dim2)
+  f.barEdge = Sk.Pill(f.body, "BORDER")
+  f.barBgP = Sk.Pill(f.body, "ARTWORK")
+  f.barP = Sk.Pill(f.body, "OVERLAY")
+  f.ticks = {}
+  for i = 1, 9 do f.ticks[i] = solid(f.body, "OVERLAY", { 0.23, 0.16, 0.08, 1 }) end
+  f.pct = fs(f.body, 10)
+  f.pct:SetJustifyH("RIGHT")
+  f.pct:SetTextColor(Th.dim[1], Th.dim[2], Th.dim[3])
+
+  f.collapsed = SousouPathDB and SousouPathDB.collapsed or false
+  -- distances and "while you're here": one update per second, only if the box is visible
+  f.acc = 0
+  f:SetScript("OnUpdate", function(self, el)
+    self.acc = self.acc + el
+    if self.acc >= 1 then
+      self.acc = 0
+      UI.Refresh()
+    end
+  end)
+
+  OFA.Arrow.Anchor(f)
+  if SousouPathDB and SousouPathDB.shown == false then f:Hide() end
+  UI.ApplySkin()
+  return f
+end
+
+-- frame, header and fonts of the chosen style (the rows follow the style at every refresh)
+function UI.ApplySkin()
+  if not f then return end
+  local S = Sk.Get()
+  local k = f.sk
+  local r = S.radius or 0
+  if S.shadow then k.shadow:Color({ 0, 0, 0, 0.6 }); k.shadow:Show() else k.shadow:Hide() end
+  if S.parchment then
+    k.fill:Hide()
+    local c = S.parchment
+    k.parch:SetVertexColor(c[1], c[2], c[3], c[4] or 1); k.parch:Show()
+  else
+    k.parch:Hide()
+    k.fill:Show(); k.fill:Layout(r); k.fill:Color(S.bg)
+  end
+  if S.frame then
+    k.line:Hide(); k.frame:Color(S.frame); k.frame:Show()
+  else
+    k.frame:Hide(); k.line:Show(); k.line:Layout(r); k.line:Color(S.edge)
+  end
+  -- header: Night = coloured rounded strip with a gold line; Classic = gold divider with a diamond; Glass = nothing
+  local hd = f.head
+  if S.head then
+    hd.fill:Show(); hd.fill:Layout(r, 1, 28); hd.fill:Color(S.head)
+  else
+    hd.fill:Hide()
+  end
+  hd.line:ClearAllPoints()
+  if S.headLine then
+    hd.line:SetColorTexture(S.headLine[1], S.headLine[2], S.headLine[3], S.headLine[4] or 1)
+    hd.line:SetPoint("BOTTOMLEFT", 12, 0); hd.line:SetPoint("BOTTOMRIGHT", -12, 0); hd.line:Show(); hd.diamond:Hide()
+  elseif S.divider then
+    hd.line:SetColorTexture(S.divider[1], S.divider[2], S.divider[3], 1)
+    hd.line:SetPoint("BOTTOMLEFT", 12, 0); hd.line:SetPoint("BOTTOMRIGHT", -12, 0); hd.line:Show()
+    hd.diamond:SetVertexColor(S.frame[1], S.frame[2], S.frame[3], 1); hd.diamond:Show()
+  else
+    hd.line:Hide(); hd.diamond:Hide()
+  end
+  hd.icon:SetShown(S.head ~= nil)
+  f.title:ClearAllPoints()
+  f.title:SetPoint("LEFT", S.head and 26 or 12, 0)
+  Sk.Font(f.title, S.titleSize or 12, S.titleFont and "" or "", true)
+  local tc = S.title
+  f.title:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1)
+  if f.title.SetShadowColor then f.title:SetShadowColor(0, 0, 0, S.titleFont and 1 or 0.6); f.title:SetShadowOffset(1, -1) end
+  Sk.Font(f.counter, 10)
+  if S.counterPill then
+    f.counterPill:Color({ 0.05, 0.07, 0.125, 1 })
+    f.counterPill:Place(f.head, "TOPRIGHT", -112, -6, 82, 16)
+    f.counterPill:Show()
+  else
+    f.counterPill:Hide()
+  end
+  UI.Refresh()
+end
+
+function UI.Show() UI.Create(); f:Show(); if SousouPathDB then SousouPathDB.shown = true end; lastGoalKey = nil; UI.Refresh() end
+function UI.Hide() if f then f:Hide() end; if SousouPathDB then SousouPathDB.shown = false end; OFA.Arrow.SetGoal(nil) end
+function UI.Toggle()
+  UI.Create()
+  if f:IsShown() then UI.Hide() else UI.Show() end
+end
+
+-- quests in your log that the route does not use and that are grey for your level: safe to abandon
+function UI.OldQuests(ctx, plan)
+  local used = {}
+  for _, s in ipairs((plan and plan.steps) or {}) do
+    if s.q then used[s.q] = true end
+    for _, d in ipairs(s.quests or {}) do used[d] = true end
+  end
+  local out = {}
+  for id in pairs(ctx.active or {}) do
+    local q = OFA.Data.quests[id]
+    if q and not used[id] and not q.classes and ctx.level - (q.lvl or ctx.level) > OFA.Router.GreenRange(ctx.level) then
+      out[#out + 1] = q
+    end
+  end
+  table.sort(out, function(a, b) return (a.lvl or 0) < (b.lvl or 0) end)
+  return out
+end
+
+-- for tests: texts of the visible rows
+function UI.VisibleText()
+  local out = {}
+  for i = 1, used do
+    local r = rows[i]
+    if r and r.shown ~= false then
+      local cnt = r.count:GetText()
+      out[#out + 1] = (r.left:GetText() or "") .. ((cnt and cnt ~= "") and ("  " .. cnt) or "") ..
+        ((r.right:GetText() and r.right:GetText() ~= "") and (" [" .. r.right:GetText() .. "]") or "")
+    end
+  end
+  return table.concat(out, " | ")
+end

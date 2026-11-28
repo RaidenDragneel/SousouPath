@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""Loads the addon with a simulated WoW API, fires events and commands: looks for Lua errors."""
+import os, re, sys
+from lupa.lua51 import LuaRuntime
+
+root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+lua = LuaRuntime(unpack_returned_tuples=True)
+lua.execute(open(os.path.join(root, "tests", "wow_stub.lua"), encoding="utf-8").read())
+g = lua.globals()
+lua.execute("OFA_NS = {}")
+files = [l.strip().replace("\\", "/") for l in open(os.path.join(root, "SousouPath.toc"), encoding="utf-8")
+         if l.strip() and not l.startswith("#")]
+loader = lua.eval("function(path, ns) local fn = assert(loadfile(path)); fn('SousouPath', ns) end")
+for f in files:
+    loader(os.path.join(root, f), g.OFA_NS)
+
+errors = []
+def run(label, code):
+    try:
+        lua.execute(code)
+    except Exception as e:
+        errors.append("%s: %s" % (label, e)); print("ERROR", label, e)
+def out():
+    for line in g.PRINTED().values(): print("   |", re.sub(r"\|c\w{8}|\|r", "", line)[:170])
+
+run("ADDON_LOADED", "FIRE('ADDON_LOADED','SousouPath')")
+run("PLAYER_LOGIN", "FIRE('PLAYER_LOGIN')")
+run("wizard on first start", "assert(SousouPathWizard and SousouPathWizard.shown, 'the wizard does not start on first login')")
+out()
+run("tick", "TICK(0.1)")
+for cmd in ["", "plan", "where", "debug", "zones", "zone elwynn westfall", "zone add redridge", "zone remove westfall",
+            "elite on", "elite off", "dungeon", "skip", "unskip",
+            "replan", "config", "config", "show", "hide", "show", "lock", "lock", "arrow reset", "arrow off", "arrow on", "arrow", "help", "bogus"]:
+    run("/sp " + cmd, "SlashCmdList.SOUSOUPATH(%r)" % cmd)
+    if cmd in ("plan", "where", "debug", "zones", "dungeon", "skip"):
+        print("/sp", cmd); out()
+    else:
+        g.PRINTED()
+# game events with quests in the log and a different level
+run("log", "STATE.log = {{questID=7,title='Kobold Camp Cleanup',isHeader=false,done=false},{questID=99999,title='Unknown',isHeader=false,done=true}}; STATE.completed={[783]=true}")
+for ev in ["QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA"]:
+    run(ev, "FIRE(%r)" % ev)
+run("tick2", "TICK(0.1)")
+run("outside zones", "STATE.mapID = 1453; FIRE('ZONE_CHANGED_NEW_AREA'); TICK(0.1)")
+run("unknown map", "STATE.mapID = 9999; FIRE('ZONE_CHANGED_NEW_AREA'); TICK(0.1)")
+run("lv 18 dungeon", "STATE.mapID=1436; STATE.level=18; STATE.log={}; STATE.completed={}; SlashCmdList.SOUSOUPATH('zone westfall redridge'); SlashCmdList.SOUSOUPATH('plan'); SlashCmdList.SOUSOUPATH('dungeon')")
+out()
+for tab in ["route", "completed", "zones", "dungeons", "options"]:
+    run("tab " + tab, "SousouPath.Window.Toggle(%r)" % tab)
+run("mouse wheel", "for _, f in ipairs(frames) do if f.scripts.OnMouseWheel then f.scripts.OnMouseWheel(f, -1); f.scripts.OnMouseWheel(f, 1) end end")
+run("hover/click", """
+for _, f in ipairs(frames) do
+  if f.scripts.OnEnter then f.scripts.OnEnter(f) end
+  if f.scripts.OnLeave then f.scripts.OnLeave(f) end
+end
+for _, f in ipairs(frames) do if f.scripts.OnClick then f.scripts.OnClick(f) end end
+SousouPath.Window.Refresh()
+""")
+run("slash window", "SlashCmdList.SOUSOUPATH(''); SlashCmdList.SOUSOUPATH(''); SlashCmdList.SOUSOUPATH('config')")
+run("wizard", """
+local W = SousouPath.Wizard
+local Path = SousouPath.ZonePicker.Path
+local h = Path(1, 'A')
+assert(h[12] and h[40] and h[44] and not h[14] and not h[1], 'human path: Elwynn, Westfall, Redridge; no Durotar or Dun Morogh')
+local d = Path(3, 'A')
+assert(d[1] and d[38] and not d[12], 'dwarf path: Dun Morogh, Loch Modan')
+local o = Path(2, 'H')
+assert(o[14] and o[17] and not o[12], 'orc path: Durotar, Barrens')
+local n = Path(4, 'A')
+assert(n[141] and n[148] and n[331], 'night elf path: Teldrassil, Darkshore, Ashenvale')
+local h45 = Path(1, 'A', 45)
+for a in pairs(h45) do assert(SousouPath.Zones[a].max >= 45, 'zone below level 45 in the path') end
+assert(next(h45), 'level 45 path not empty')
+SousouPathDB.wizardDone = nil
+W.Open()
+for i = 1, 4 do W.Go(i) end
+W.Finish()
+assert(SousouPathDB.wizardDone == true, 'wizard not marked as done')
+assert(next(SousouPathDB.zones), 'zones not applied')
+""")
+run("wizard closed without applying", """
+SousouPathDB.wizardDone = nil
+SousouPath.Wizard.Open()
+SousouPathWizard.scripts.OnHide(SousouPathWizard)
+assert(SousouPathDB.wizardDone == true, 'closing the wizard must mark it as done')
+""")
+run("menu addons", """
+assert(STATE_CAT and STATE_CAT.name == 'SousouPath', 'panel not registered')
+SlashCmdList.SOUSOUPATH('menu')
+assert(STATE_OPENED == 42, 'OpenToCategory not called')
+STATE_CAT.scripts.OnShow(STATE_CAT)
+for _, f in ipairs(frames) do if f.scripts.OnClick then f.scripts.OnClick(f) end end
+""")
+run("menu legacy", """
+Settings = nil
+InterfaceOptions_AddCategory = function(p) LEGACY = p end
+InterfaceOptionsFrame_OpenToCategory = function(p) LEGACY_OPEN = p end
+SousouPath.BlizzOptions.Open()
+""")
+run("minimap", """
+local b = SousouPathMinimapButton
+assert(b, 'button not created')
+b.scripts.OnEnter(b); b.scripts.OnLeave(b)
+SHIFT = false
+SousouPath.Window.Toggle('options'); SousouPathWindow:Hide()
+b.scripts.OnClick(b, 'RightButton')
+assert(SousouPathWindow.shown, 'right-click must open the window')
+SousouPathWindow:Hide()
+SHIFT = true
+b.scripts.OnClick(b, 'RightButton')
+assert(SousouPathWindow.shown, 'shift+right-click must open the route')
+SHIFT = false
+b.scripts.OnClick(b, 'LeftButton')
+local before = SousouPathDB.minimap.angle
+b.scripts.OnDragStart(b)
+b.scripts.OnUpdate(b)
+b.scripts.OnDragStop(b)
+assert(SousouPathDB.minimap.angle ~= before, 'angle not updated by dragging')
+assert(type(SousouPathDB.minimap.angle) == 'number')
+SlashCmdList.SOUSOUPATH('minimap off'); assert(not b.shown, 'button not hidden')
+SlashCmdList.SOUSOUPATH('minimap on'); assert(b.shown, 'button not shown')
+""")
+run("map+minimap pins", """
+STATE.level = 5; STATE.log = {}; STATE.completed = {}; STATE.mapID = 1429; STATE.x = 0.42; STATE.y = 0.65
+SlashCmdList.SOUSOUPATH('pins on')
+SousouPathDB.zones = {[12] = true}
+SousouPath.Guide.snap = nil
+SousouPath.Recompute()
+SousouPath.MapPins.Refresh()
+local st = SousouPath.MapPins.Stats()
+assert(st.hooked, 'world map not hooked: ' .. tostring(st.err))
+assert(st.pins > 0, 'no pins computed')
+assert(st.world > 0, 'no pins on the world map')
+local zs = {}
+for _, stp in ipairs(SousouPath.Guide.List()) do zs[#zs + 1] = tostring(stp.z) end
+local pp = SousouPath.GetPlayerPos()
+assert(st.dashes and st.dashes > 0, 'dashed route not drawn on the map: ' .. tostring(st.routeErr) .. ' stops=' .. table.concat(zs, ',') .. ' pos=' .. tostring(pp and pp.z) .. ' route=' .. tostring(SousouPathDB.pins.route))
+local b = SousouPath.MapPins.FirstButton()
+b.scripts.OnEnter(b); b.scripts.OnClick(b); b.scripts.OnLeave(b)
+-- periodic updates (map scale + minimap), also with a rotated minimap
+for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.5) end end
+STATE.rotate = true
+for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.5) end end
+STATE.rotate = false
+SlashCmdList.SOUSOUPATH('pins debug')
+SlashCmdList.SOUSOUPATH('pins map'); SlashCmdList.SOUSOUPATH('pins map')
+SlashCmdList.SOUSOUPATH('pins minimap'); SlashCmdList.SOUSOUPATH('pins minimap')
+SlashCmdList.SOUSOUPATH('pins off')
+assert(SousouPath.MapPins.Stats().world == 0, 'pins not hidden with pins off')
+SlashCmdList.SOUSOUPATH('pins on')
+assert(SousouPath.MapPins.Stats().world > 0, 'pins not back with pins on')
+-- unknown zone: no pins and no errors
+WorldMapFrame.GetMapID = function() return 9999 end
+SousouPath.MapPins.RefreshWorld()
+assert(SousouPath.MapPins.Stats().world == 0)
+WorldMapFrame.GetMapID = function() return 1429 end
+""")
+out()
+run("guide box: stop, ticks and counters", """
+SlashCmdList.SOUSOUPATH('style A')
+local function txt() return SousouPath.UI.VisibleText() end
+STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPath.Guide.snap = nil
+FIRE('QUEST_ACCEPTED')
+local t1 = txt()
+assert(t1:find('Accept') and t1:find('Talk to'), 'expected a stop with quests to pick up: ' .. t1)
+assert(SousouPathFrame.counter.text:find('^1 / %d+'), 'stop counter: ' .. tostring(SousouPathFrame.counter.text))
+assert(SousouPathFrame.title.text:find('Elwynn Forest'), 'zone title: ' .. tostring(SousouPathFrame.title.text))
+-- quest picked up with a counter
+STATE.log = {{questID=7,title='K',isHeader=false,done=false}}
+STATE.objectives = {[7] = {{text='Kobold Vermin slain: 3/10', type='monster', finished=false, numFulfilled=3, numRequired=10}}}
+FIRE('QUEST_ACCEPTED')
+-- one NPC or one area per stop: browse until the objective stop
+local t2 = txt()
+for i = 1, 30 do
+  if t2:find('3/10') then break end
+  SousouPath.Guide.Browse(1); SousouPath.UI.Refresh(); t2 = txt()
+end
+local plain = t2:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(plain:find('3/10') and plain:find('Kill Kobold Vermin'), 'expected objective with counter: ' .. plain)
+assert(not t2:find('slain'), 'kill objectives must not repeat "slain": ' .. t2)
+SousouPath.Guide.Browse(-30); SousouPath.UI.Refresh()
+-- light refresh: only the counter changes, the route is not recomputed
+local before = SousouPath.recomputes
+STATE.objectives = {[7] = {{text='Kobold Vermin slain: 4/10', type='monster', finished=false, numFulfilled=4, numRequired=10}}}
+FIRE('QUEST_LOG_UPDATE')
+assert(SousouPath.recomputes == before, 'a counter must not recompute the route')
+-- quest complete: the log changes state, the route is recomputed
+STATE.log = {{questID=7,title='K',isHeader=false,done=true}}
+STATE.objectives = {}
+FIRE('QUEST_LOG_UPDATE')
+assert(SousouPath.recomputes > before, 'a completed quest must recompute the route')
+local t3 = txt()
+assert(t3:find('Turn in') or t3:find('turn in'), 'expected a turn-in: ' .. t3)
+-- navigation, skip, services menu, collapse
+SousouPathFrame.nextB.scripts.OnClick(SousouPathFrame.nextB)
+SousouPathFrame.prev.scripts.OnClick(SousouPathFrame.prev)
+SousouPathFrame.more.scripts.OnClick(SousouPathFrame.more)
+assert(SousouPathMenu and SousouPathMenu.shown, 'menu not opened')
+local clicked = 0
+for _, fr in ipairs(frames) do
+  if fr.t and fr.scripts.OnClick and fr.t.text == 'Innkeeper' then fr.scripts.OnClick(fr); clicked = clicked + 1 end
+end
+assert(clicked == 1, 'Innkeeper entry not found')
+local d = SousouPath.Arrow.GetDetour()
+assert(d and d.kind == 'innkeeper', 'expected a detour to the innkeeper')
+assert(txt():find('Detour') or txt():find(d.name), 'detour banner in the box: ' .. txt())
+SousouPath.Arrow.Detour(nil)
+SousouPathFrame.head.scripts.OnClick(SousouPathFrame.head)
+assert(SousouPathFrame.collapsed, 'box not collapsed')
+SousouPathFrame.head.scripts.OnClick(SousouPathFrame.head)
+SlashCmdList.SOUSOUPATH('skip'); SlashCmdList.SOUSOUPATH('unskip')
+-- arrow: tick in and out of the zone, click for the next spot
+for _, fr in ipairs(frames) do if fr == SousouPathArrow then fr.scripts.OnUpdate(fr, 0.1); fr.scripts.OnClick(fr) end end
+STATE.mapID = 1436; SousouPathArrow.scripts.OnUpdate(SousouPathArrow, 0.1); STATE.mapID = 1429
+-- time passing and XP: real pace
+STATE.xp = 100; FIRE('PLAYER_XP_UPDATE'); NOW = NOW + 400; STATE.xp = 600; FIRE('PLAYER_XP_UPDATE')
+SousouPathFrame.scripts.OnUpdate(SousouPathFrame, 1.1)
+assert(SousouPathFrame.info.text:find('XP/h'), 'expected XP/h pace: ' .. tostring(SousouPathFrame.info.text))
+STATE.log = {}
+STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_TURNED_IN')
+""")
+run("box styles A/B/C", """
+STATE.level = 3; STATE.completed = {[783]=true}
+STATE.log = {{questID=7,title='K',isHeader=false,done=false}}
+STATE.objectives = {[7] = {{text='Kobold Vermin slain: 4/10', type='monster', finished=false, numFulfilled=4, numRequired=10}}}
+FIRE('QUEST_LOG_UPDATE')
+for _, k in ipairs({'B', 'C', 'A'}) do
+  SlashCmdList.SOUSOUPATH('style ' .. k)
+  assert(SousouPathDB.skin == k, 'style not saved: ' .. k)
+  for i = 1, 30 do
+    local t = SousouPath.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+    if t:find('4/10') then break end
+    SousouPath.Guide.Browse(1); SousouPath.UI.Refresh()
+  end
+  local t = SousouPath.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+  assert(t:find('4/10'), 'counter visible in style ' .. k .. ': ' .. t)
+  SousouPath.Guide.Browse(-30); SousouPath.UI.Refresh()
+end
+SlashCmdList.SOUSOUPATH('style Z')
+assert(SousouPathDB.skin == 'A', 'an unknown style must not change it')
+SousouPath.Window.Toggle('options'); SousouPath.Window.Refresh()
+STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_TURNED_IN')
+""")
+run("option switches", """
+SousouPath.Window.Toggle('options')
+local before = SousouPathDB.allowElite and true or false
+local sw
+for _, f in ipairs(frames) do
+  if f.sw and f.label and f.label.text == 'Include elite quests' and f.shown ~= false then sw = f; break end
+end
+assert(sw, 'option row with switch not found')
+sw.scripts.OnClick(sw)
+assert((SousouPathDB.allowElite and true or false) ~= before, 'switch did not toggle the option')
+for i = 1, 20 do if sw.sw.scripts.OnUpdate then sw.sw.scripts.OnUpdate(sw.sw, 0.016) end end
+assert(sw.sw.pos == sw.sw.target, 'switch animation did not finish')
+sw.scripts.OnClick(sw)
+for i = 1, 20 do if sw.sw.scripts.OnUpdate then sw.sw.scripts.OnUpdate(sw.sw, 0.016) end end
+assert((SousouPathDB.allowElite and true or false) == before, 'switch did not toggle back')
+""")
+run("wizard: route preview with spinner", """
+local W = SousouPath.Wizard
+STATE.level = 1; STATE.mapID = 1429; STATE.log = {}; STATE.completed = {}
+W.Open()
+W.Go(4)
+local frames0 = {}
+local drv
+for _, f in ipairs(frames) do if f.scripts.OnUpdate and f ~= SousouPathFrame and f ~= SousouPathArrow then frames0[#frames0 + 1] = f end end
+for i = 1, 400 do
+  for _, f in ipairs(frames0) do f.scripts.OnUpdate(f, 0.05) end
+  if W.LastSummary() then break end
+end
+local sm = W.LastSummary()
+assert(sm, 'the preview did not finish')
+assert(sm.reached and sm.quests > 300, 'preview totals: ' .. tostring(sm.toLevel) .. ' ' .. tostring(sm.quests))
+W.Go(3); W.Go(4); W.Go(1)
+W.Finish()
+""")
+run("box: dungeon step", """
+SlashCmdList.SOUSOUPATH('style A')
+STATE.level = 18; STATE.mapID = 1436
+STATE.log = {{questID=214,title='Red Silk Bandanas',isHeader=false,done=false},{questID=166,title='The Defias Brotherhood',isHeader=false,done=false}}
+STATE.objectives = {[214] = {{text='Red Silk Bandana: 3/10', type='item', finished=false, numFulfilled=3, numRequired=10}},
+  [166] = {{text='Head of VanCleef: 0/1', type='item', finished=false, numFulfilled=0, numRequired=1}}}
+FIRE('QUEST_LOG_UPDATE')
+local G = SousouPath.Guide
+G.snap = { z = 40, x = 42, y = 72, title = 'The Deadmines', b = 1, keys = {},
+  items = { { kind = 'dungeon', inst = 'thedeadmines', name = 'The Deadmines', quests = { 214, 166, 92753 }, z = 40, x = 42, y = 72 } } }
+G.browse = 0
+SousouPath.UI.Refresh()
+local t = SousouPath.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t:find('Enter The Deadmines'), 'dungeon header: ' .. t)
+assert(t:find('Collect Red Silk Bandana  3/10'), 'dungeon objective with counter: ' .. t)
+assert(t:find('Head of VanCleef'), 'second quest objective: ' .. t)
+assert(t:find('Pick up'), 'quest not in the log must say pick up first: ' .. t)
+STATE.log = {}; STATE.objectives = {}; G.snap = nil
+STATE.level = 3; STATE.mapID = 1429; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+run("minimap: current objective at the edge, box distance to the nearest spot", """
+SlashCmdList.SOUSOUPATH('style A'); SlashCmdList.SOUSOUPATH('pins on')
+STATE.level = 3; STATE.mapID = 1429; STATE.completed = {[783] = true}
+STATE.log = {{questID=7,title='K',isHeader=false,done=false}}
+STATE.objectives = {[7] = {{text='Kobold Vermin slain: 2/10', type='monster', finished=false, numFulfilled=2, numRequired=10}}}
+FIRE('QUEST_LOG_UPDATE')
+local G = SousouPath.Guide
+local q = SousouPath.Data.quests[7]
+G.snap = { z = 12, x = q.O.x, y = q.O.y, title = 'Kobold Vermin', b = 1, keys = {}, items = { { kind = 'objective', q = 7, z = 12, x = q.O.x, y = q.O.y } } }
+G.browse = 0
+-- far from the kobolds: the pin is at the edge of the minimap, half transparent
+STATE.x, STATE.y = 0.30, 0.80
+SousouPath.MapPins.MiniTick()
+local pins, n = SousouPath.MapPins.MiniPins()
+local edge = false
+for i = 1, n do if pins[i].data and pins[i].data.icon == 'objective' and pins[i].alpha == 0.6 then edge = true end end
+assert(edge, 'current objective far away must stay at the edge of the minimap')
+-- standing on a kobold spot: the box says you are in the area
+local sp = q.o[1].p[1]
+STATE.x, STATE.y = sp[1] / 100, sp[2] / 100
+SousouPath.UI.Refresh()
+local t = SousouPath.UI.VisibleText()
+SousouPath.MapPins.MiniTick()
+pins, n = SousouPath.MapPins.MiniPins()
+local near = false
+for i = 1, n do if pins[i].data and pins[i].data.icon == 'objective' and pins[i].alpha == 1 then near = true end end
+assert(near, 'objective pin on the minimap when you are in the area')
+G.snap = nil; STATE.log = {}; STATE.objectives = {}; STATE.completed = {[783] = true, [7] = true}; STATE.x, STATE.y = 0.48, 0.42
+FIRE('QUEST_LOG_UPDATE')
+""")
+run("new character: own wizard and zones; level 57: no old zones", """
+-- first character: wizard done, zones chosen
+SousouPathDB.wizardDone = true
+SousouPathDB.zones = { [12] = true, [40] = true }
+assert(SousouPathCharDB.wizardDone == true and SousouPathCharDB.zones[12], 'per-character data must live in SousouPathCharDB')
+assert(rawget(SousouPathDB, 'zones') == nil, 'zones must not be saved per account')
+-- log in with another character (new per-character table)
+SousouPathCharDB = {}
+assert(SousouPathDB.wizardDone == nil, 'a new character must not inherit the wizard of another one')
+if SousouPathWizard then SousouPathWizard:Hide() end
+SousouPathDB.wizardDone = nil
+STATE.level = 57; STATE.mapID = 1429
+FIRE('PLAYER_LOGIN')
+assert(SousouPathWizard and SousouPathWizard.shown, 'the wizard must start on a new character')
+local W = SousouPath.Wizard
+W.Go(2)
+local b = W.Banners()
+assert(not (b.banners[12] and b.banners[12].shown), 'Elwynn must not be offered at level 57')
+assert(not (b.banners[440] and b.banners[440].shown), 'Tanaris (40-50) must not be offered at level 57')
+assert((b.hidden or 0) > 10, 'old zones hidden: ' .. tostring(b.hidden))
+for a in pairs(W.Choice().zones) do
+  assert(SousouPath.Zones[a].max >= 57, 'zone below level 57 preselected: ' .. SousouPath.Zones[a].name)
+end
+assert(next(W.Choice().zones), 'some zones preselected at 57')
+W.Finish()
+STATE.level = 3; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+run("quest log almost full: old quests to abandon", """
+SlashCmdList.SOUSOUPATH('style A')
+STATE.level = 30; STATE.mapID = 1437; STATE.completed = {}
+local log, n = {}, 0
+for id, q in pairs(SousouPath.Data.quests) do
+  if n < 19 and q.lvl and q.lvl <= 12 and q.P and q.P.z == 12 and not q.classes and not q.inst then
+    n = n + 1; log[#log + 1] = { questID = id, title = q.name, isHeader = false, done = false }
+  end
+end
+STATE.log = log
+FIRE('QUEST_LOG_UPDATE'); SousouPath.Recompute()
+SousouPath.Guide.browse = 0
+SousouPath.UI.Refresh()
+local t = SousouPath.UI.VisibleText()
+assert(t:find('Quest log 19/20'), 'log warning expected: ' .. t)
+local old = SousouPath.UI.OldQuests(SousouPath.ctx, SousouPath.plan)
+assert(#old >= 10, 'old grey quests to abandon: ' .. #old)
+STATE.level = 3; STATE.mapID = 1429; STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+run("window: states and completed", """
+SousouPath.Window.Toggle('route')
+local found = {}
+for _, f in ipairs(frames) do
+  if f.status and f.quest and f.shown and f.status.text ~= '' then found[f.status.text] = true end
+end
+assert(found['To pick up'], 'To pick up state missing')
+local before = SousouPath.QuestList.Completed(SousouPath.ctx)
+local has7 = false
+for _, r in ipairs(before) do if r.id == 7 then has7 = true end end
+assert(has7, 'turned-in quest not in Completed')
+for _, r in ipairs((SousouPath.QuestList.Build(SousouPath.ctx, SousouPath.plan))) do assert(r.id ~= 7, 'turned-in quest still in the list') end
+SousouPath.Window.SelectTab('completed')
+""")
+run("wizard: zone banners and accordion", """
+STATE.level = 3
+SousouPathDB.wizardDone = nil
+SousouPathDB.zones = {}
+local W = SousouPath.Wizard
+W.Open(); W.Go(2)
+local b = W.Banners()
+assert(b, 'banners not created')
+assert(not b.collapsed[1], 'group 1-20 must be open for a level 3')
+assert(OFA_NS.ZoneBand(OFA_NS.Zones[331]) == 2, 'Ashenvale in the 20-30 band')
+assert(b.collapsed[2] and b.collapsed[3] and b.collapsed[4], 'the other groups must be collapsed')
+assert(b.banners[12], 'Elwynn banner missing')
+assert(not b.banners[10] or not b.banners[10].shown, 'Duskwood (group 20-30, collapsed) must be hidden')
+-- the recommended 1-60 path is already selected (human: Elwynn, Westfall, ...); several zones can be removed/re-added
+assert(W.Choice().zones[12] and W.Choice().zones[40] and W.Choice().zones[10], 'recommended path not preselected')
+local elw, wf = b.banners[12], b.banners[40]
+assert(elw and wf, 'Elwynn/Westfall banners missing')
+elw.scripts.OnClick(elw)
+wf.scripts.OnClick(wf)
+assert(not W.Choice().zones[12] and not W.Choice().zones[40], 'multiple deselection failed')
+wf.scripts.OnClick(wf)
+assert(W.Choice().zones[40], 'Westfall not reselected')
+-- open the 20-30 group
+local h2 = b.headers[2]
+h2.scripts.OnClick(h2)
+assert(not b.collapsed[2], 'accordion not opened')
+assert(b.banners[10], 'Duskwood must have its banner after opening the group')
+assert(b.banners[331], 'Ashenvale (20-30 band) must have its banner')
+-- scroll down: now Duskwood must become visible
+for i = 1, 20 do b.frame.scripts.OnMouseWheel(b.frame, -1) end
+assert(b.banners[10].shown, 'Duskwood not visible after scrolling')
+for i = 1, 20 do b.frame.scripts.OnMouseWheel(b.frame, 1) end
+-- collapse again
+h2.scripts.OnClick(h2)
+assert(b.collapsed[2], 'accordion not collapsed again')
+-- scorrimento
+local vp = b.frame
+vp.scripts.OnMouseWheel(vp, -1); vp.scripts.OnMouseWheel(vp, 1)
+W.Finish()
+assert(SousouPathDB.zones[40], 'zones not applied by the wizard')
+assert(SousouPathDB.dungeons == true, 'dungeons must be on by default')
+""")
+run("window: Stops and By zone views", """
+STATE.level = 3; STATE.log = {{questID=7,title='K',isHeader=false,done=false}}; STATE.completed = {[783]=true}
+FIRE('QUEST_LOG_UPDATE')
+local W = SousouPath.Window
+W.SelectTab('route')
+for _, v in ipairs({'stops', 'zones', 'stops'}) do
+  SousouPathDB.view = v
+  W.Refresh()
+end
+local hinted = false
+for _, f in ipairs(frames) do
+  if f.q and f.shown and f.scripts.OnEnter then
+    SHIFT = true; f.scripts.OnEnter(f); f.scripts.OnLeave(f); SHIFT = false
+    hinted = true
+  end
+end
+assert(hinted, 'no window row with hints')
+STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+run("real level from the log", """
+STATE.level = 3; STATE.completed = {[783]=true}
+STATE.log = {{questID=7,title='K',isHeader=false,done=false,level=9}}
+STATE.objectives = {}
+SousouPath.Guide.snap = nil
+FIRE('QUEST_ACCEPTED')
+local t = SousouPath.Pins.Tag(SousouPath.Data.quests[7], 3, SousouPath.Pins.Level(SousouPath.Data.quests[7], SousouPath.ctx))
+assert(t == '[9]', 'the real level from the log must win: ' .. t)
+STATE.log = {}
+STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_TURNED_IN')
+""")
+run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
+print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))
+print("waypoint:", lua.eval("STATE.waypoint and (STATE.waypoint.ui .. ' ' .. STATE.waypoint.x)"))
+print("errors:", len(errors)); sys.exit(1 if errors else 0)

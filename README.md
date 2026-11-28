@@ -1,0 +1,132 @@
+# SousouPath v1.0.0 - leveling route for WoW: Forever
+
+Pick the zones you want to level in, from 1 to 60: SousouPath optimizes the route (XP/time) and recalculates it after
+every quest and every level. No modes: **class** quests and **dungeons** are part of the route by default, even
+outside the chosen zones, because they give a lot of XP.
+
+## Installation
+Copy the `SousouPath` folder into `World of Warcraft\_forever_\Interface\AddOns\` and type `/reload`.
+
+## First start: setup wizard (4 steps)
+Welcome with your character, **Zones**, Options, **Your route**: a spinner while the route 1 -> 60 is built (one piece per
+frame, the game does not freeze), then a summary: estimated hours to 60, quests, dungeon runs, zones, the path zone by
+zone with the levels where you spend most of the time, and the first steps. In the Zones step pick **all the zones of your path to 60**
+(not just those for your current level): the addon orders the route by XP/hour by itself, moving from one zone to the
+next as you level. Zones are **multi-selectable banners** (full-card zone illustration, name, continent, level range;
+selected = gold border and tick) in an **accordion** by the zone's typical level (the center of its range): 1-20,
+20-30, 30-45, 45-60. `Use the recommended path` preselects a 1-60 path for your race. Nothing is saved until you
+press *Finish*. `/sp wizard` runs it again. The wizard starts on the first login of **every character**: zones, ignored quests and route
+choices are saved per character; box style, pins and positions are shared by the account. Zones whose whole level range
+is below your level are not offered (a level 57 sees only the zones still useful).
+
+## How the route works
+- **Hubs**: at a place with many quests it picks them **all up together**, then does the objectives in the
+  surrounding areas in an optimized loop (nearest neighbour + 2-opt), then the turn-ins.
+- **Class quests**: high priority (also in cities or in zones near the chosen ones); those up to level 30 teach
+  abilities (forms, totems, pets, stances) and weigh even more. Druids use Teleport: Moonglade.
+- **Dungeons**: quests, pre-chains and the dungeon run inside the route, even outside your zones; including the new
+  Forever dungeons (Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands, City of Dalaran). They need a
+  group: turn them off with the "Dungeon quests" toggle (window, options, `/sp dungeons off`).
+- **Real XP** per quest (traces observed in Forever); for quests in your log the reward read from the game is used.
+- **Finish where you are**: it stays in a zone as long as what is left there yields at least 45% of the best bundle
+  elsewhere; turn-ins in other zones are held back and done when you pass by; a zone with 1-2 quests counts less
+  than a rich one; a dungeon is a single trip with all its quests.
+- Travel: mount from level 40 (+60%), jumps between zones capped by flight paths. **Expands zones by itself** when
+  the chosen ones run out or yield too little (your selection is not changed).
+- It never suggests quests that are too high (max level + 2), quests of another faction/race/class, events,
+  professions, raids.
+- **Reputation quests**: offered only when you have the reputation (read from the game). The route also counts the
+  reputation you earn on the way, so a quest that unlocks later in the route is added at the right moment.
+- **Items from vendors** ("Dry Times" drinks, thread...): the objective becomes `Buy ...` and points to the vendor.
+- **Quest log**: the route never fills the log beyond the game limit (20), counting the quests already there (also old
+  ones and quests outside the database). Old grey quests the route does not use are left alone, never chased; when the
+  log is almost full the box shows `Quest log 19/20` with the old quests you can abandon.
+- **Materials** (crafted items, auction house, fishing, e.g. Hillman's Cloak, potions): the quest is planned only if
+  you already have the item (bags or bank); the route updates when you get it.
+- **At level 60 the addon turns off**: that is not its purpose.
+
+## Guide box and arrow (lightweight)
+Three styles, chosen in Options (window `/sp` > Options, or Options > AddOns > SousouPath) or with `/sp style A|B|C`:
+**A Night** (default: rounded night-blue card, soft shadow, gold accents, counters in pills), **B Classic WoW**
+(dark parchment, gold double frame, quest-log font and checkboxes, purple XP bar with ticks), **C Minimal glass**
+(see-through card, big names, a thin progress bar under each objective). Only the look changes, not the content.
+
+The box shows **one step at a time**, like a guide: one NPC, or one area with its objectives, or one dungeon.
+- **Header**: zone and levels (click = collapse/expand), **`< 3 / 18 >`** to browse the steps, **...** = menu.
+- **Step**: one line per action with a checkbox: `Talk to <NPC>` (distance) then `Turn in "..."` / `Accept "..."`;
+  or `Kill <mob> 3/10` / `Collect <item> 0/12` with the log counters, the quest name and the distance below.
+  Quest names use Blizzard difficulty colors; the current action has the gold bar.
+- **Dungeon**: `Enter The Deadmines` (distance to the entrance), then the objectives of its quests with the log
+  counters (max 5 lines, the rest as "+N more"); quests not picked up yet show "Pick up ... first".
+- **Travel**: if the step is in another zone, one line (`Travel to Westfall (boat) ~6m`).
+- **Next**: the next step, one dim line.
+- **Pace**: XP/hour **measured** in the session (`~` = estimate in the first minutes), time to the next level, level bar.
+- **... menu**: Skip this step, Mark it on the map, Show nearby objectives (off by default), **nearby services**
+  (vendor, repair, innkeeper, flight master, class trainer, bank, mailbox, auction house, stable master: the arrow
+  takes you there and then back to the guide), Open the route, Options, Hide.
+- **Arrow** detached from the box: distance, action, time on foot; also towards other zones on the same continent.
+  Near the target it becomes a ring: **Arrived**, or **Search here** for areas with several spots (click on the
+  arrow = next spot).
+- **Shift on a quest name**: where to go (NPC, mob and item areas, turn-in).
+- **Map**: the route is drawn as a dashed line through the next steps.
+
+**Lightweight** (measured in Lua 5.1): arrow 0.002 ms per update (30/s), box 0.05 ms (1/s), a kill or a looted item
+0.09 ms (only counters are refreshed), route recompute ~20-60 ms and **only** when you pick up, complete or turn in a
+quest, level up or change zone. No background work the rest of the time.
+
+## Window (`/sp`)
+- **Route**, two views (in the sidebar): **Stops** = the numbered itinerary (place to reach and what to do there:
+  pick up, complete, turn in) and **By zone** = like the quest log (by zone; first to turn in, then in progress, then
+  to pick up). State, quest colored by difficulty, NPC, level, **Go**. Shift on a row = where to go.
+- **Completed**: turned-in quests and progress by zone. **Zones** (banners), **Dungeons** (22), **Options**.
+
+## Map, minimap, menu
+Quest pins on the map and minimap in the same style as the box (only available now, never grey; one pin with a halo per objective area; tooltip with NPC, `[lvl D]`, XP, instance, text,
+reputation). Minimap button: click = hide/show box and arrow; **Shift + right-click opens the route**. Options also
+in Options > AddOns > SousouPath.
+
+## Commands
+`/sp` (window) `show|hide` (box) `plan` `skip` `unskip` `zone <names>` `zones` `dungeons [on|off]` `elite`
+`dungeon [ignore]` `pins on|off|map|minimap|debug` `minimap on|off` `lock` `arrow reset` `style A|B|C` `menu` `wizard` `where`
+`debug` `reset`
+
+## Data
+Nearby services: `Data/Services.lua`, from the NPCs and mailboxes of the QuestieDB Forever package
+(`python3 tools/extract_services.py <QuestieDB-x.y.z-Forever.zip>`, reads the data without running package code).
+Graphics: arrow, ring, icons and zone illustrations in `Media/`, drawn from scratch (`python3 tools/make_media.py`,
+`python3 tools/make_zone_art.py`).
+Questie/QuestieDB, **Forever** flavor (base + corrections + Forever delta + traces + XP): 3560 quests, ~680 of them
+new in Forever, Alliance and Horde, 22 dungeons with pre-chains, uiMapIDs checked against the official file.
+Regenerating: from the repository (`python3 tools/export_forever.py <repo> <zip>`) or from the package alone
+(`python3 -I tools/baked_to_cache.py <QuestieDB-x.y.z-Forever.zip>`), then `python3 tools/extract.py`.
+`python3 tools/extract_extra.py` writes `Data/Extra.lua`: reputation quests and where to get objective items
+(vendors / materials), added on top of the quest files.
+
+## Tests (outside the game, Lua 5.1)
+- `python3 tests/run.py`: planner, pins, list, phases, class quests, grouping.
+- `python3 tests/run_wow.py`: loading with a simulated WoW API, events, commands, wizard and banners.
+- `python3 tests/run_journeys.py`: **43 full 1 -> 60 careers**, picking all the path zones at the start (every valid
+  race/class, with and without dungeons): zero faction/race/class/prerequisite/level violations; all 40 careers with
+  dungeons reach 60.
+
+## In-game checklist
+1. Does the wizard start, and do the banners show the zone illustration? (a green box means a file in
+   `Media/zones/` is missing) Are the zones grouped correctly? Does the recommended path for your race make sense?
+2. `/sp where` in a zone: are the uiMapID and coordinates right?
+3. Does the box show ALL the quests to turn in, nearest NPC first? Are the counters the ones in your log?
+   Does Shift on a quest name show the right hint?
+4. Does a class quest show up in the box/list? No quest that is too high in the box?
+5. Dungeons: is the entrance in the right place? (`/sp dungeon`, Dungeons tab)
+6. `/sp debug` and `/sp pins debug` if something is wrong.
+
+## Known limits
+- **Not verified in the real client**: Blizzard API, frames, arrow, pins, banner rendering.
+- Banner images are original stylized illustrations (`tools/make_zone_art.py`). To use your own screenshots:
+  replace `Media/zones/<zone ID>.tga` with a 256x128 TGA of the same name and `/reload`.
+- Without a group for dungeons the last 1-2 levels need a little grinding (the simulation reaches 58-59).
+- Estimated times are indicative (simulation: ~140-180 hours from 1 to 60, probably pessimistic): tunable in
+  `Core/Router.lua` and `Core/Scorer.lua`. Links between zones: `tools/extract.py` (EDGES).
+- Dungeon weight (mob XP and loot are not in the DB): `dungeonWeight` in `Core/Profiles.lua`.
+- Real XP for 89% of quests, the rest is estimated. Money is not in the DB.
+- Entrances in zones with an Era -> Forever transform are marked "to verify".
+- Quests started by an item are excluded from planning.

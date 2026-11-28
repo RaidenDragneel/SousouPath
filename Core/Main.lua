@@ -1,0 +1,593 @@
+local ADDON, OFA = ...
+SousouPath = OFA                       -- reachable from /dump SousouPath
+local U = OFA.Util
+
+local DEFAULTS = {
+  dungeons = true,                    -- dungeon quests inside the route
+  ignored = {},
+  ignoredDungeons = {},
+  allowElite = false,
+  waypoint = true,                    -- sets the Blizzard waypoint on the current step
+  arrow = true,
+  shown = true,
+  locked = false,                     -- prevents dragging the box and the arrow
+  minimap = { hide = false, angle = 215 },
+  pins = { map = true, minimap = true, route = true },
+  autoZones = true,                   -- widens the zones by itself when quests run out
+  skin = "A",                         -- box style: A Night, B Classic WoW, C Minimal glass
+}
+
+local function say(msg)
+  print("|cff33ff99SousouPath|r: " .. tostring(msg))
+end
+OFA.Say = say
+
+---------------------------------------------------------------- game state
+local function safe(fn, ...)
+  if not fn then return nil end
+  local ok, a, b, c = pcall(fn, ...)
+  if ok then return a, b, c end
+  return nil
+end
+
+local function GetPlayerPos()
+  if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+  local ui = C_Map.GetBestMapForUnit("player")
+  if not ui then return nil end
+  local z = OFA.uiToZone and OFA.uiToZone[ui]
+  if not z then return nil, ui end
+  local p = C_Map.GetPlayerMapPosition(ui, "player")
+  if not p then return nil, ui end
+  local x, y = p:GetXY()
+  if not x then return nil, ui end
+  return { z = z, x = x * 100, y = y * 100 }, ui
+end
+OFA.GetPlayerPos = GetPlayerPos
+
+local function GetCompleted()
+  local set = {}
+  if C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
+    local ids = safe(C_QuestLog.GetAllCompletedQuestIDs)
+    if ids then for _, id in ipairs(ids) do set[id] = true end end
+  end
+  if next(set) == nil and GetQuestsCompleted then
+    local t = safe(GetQuestsCompleted)
+    if t then for id, v in pairs(t) do if v then set[id] = true end end end
+  end
+  return set
+end
+
+local function GetObjectives(id)
+  if not (C_QuestLog and C_QuestLog.GetQuestObjectives) then return nil end
+  local ok, objs = pcall(C_QuestLog.GetQuestObjectives, id)
+  if not ok or type(objs) ~= "table" then return nil end
+  local out = {}
+  for _, o in ipairs(objs) do
+    out[#out + 1] = { text = o.text, type = o.type, done = o.finished and true or false, have = o.numFulfilled, need = o.numRequired }
+  end
+  return out
+end
+
+local function GetActive()
+  local active, override, unknown = {}, {}, 0
+  if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries) then return active, override, 0 end
+  local n = C_QuestLog.GetNumQuestLogEntries() or 0
+  for i = 1, n do
+    local info = C_QuestLog.GetInfo(i)
+    if info and not info.isHeader and not info.isHidden and info.questID then
+      local id = info.questID
+      local complete = safe(C_QuestLog.IsComplete, id) and true or false
+      active[id] = { complete = complete, title = info.title, level = info.level, objectives = complete and nil or GetObjectives(id) }
+      local xp = safe(GetQuestLogRewardXP, id)
+      if xp and xp > 0 then override[id] = xp end
+      if not OFA.Data.quests[id] then unknown = unknown + 1 end
+    end
+  end
+  return active, override, unknown
+end
+
+function OFA.BuildContext()
+  local DB = SousouPathDB
+  local ctx = {}
+  ctx.level = UnitLevel("player") or 1
+  ctx.xp = UnitXP("player") or 0
+  ctx.xpMax = UnitXPMax("player")
+  local _, _, raceID = UnitRace("player")
+  local _, _, classID = UnitClass("player")
+  local faction = OFA.PlayerFaction or OFA.RaceFaction[raceID or 0] or "A"
+  ctx.faction = faction
+  ctx.raceBit = OFA.RaceBit(raceID, faction)
+  ctx.classBit = 2 ^ ((classID or 1) - 1)
+  ctx.classID = classID
+  ctx.pos = GetPlayerPos()
+  ctx.zones = DB.zones
+  -- ignored quests: the saved ones + those skipped this session (Skip button)
+  local ign = {}
+  for k, v in pairs(DB.ignored) do ign[k] = v end
+  for k, v in pairs(OFA.sessionSkip) do ign[k] = v end
+  ctx.ignored = ign
+  ctx.ignoredDungeons = DB.ignoredDungeons
+  ctx.profile = OFA.Profiles.route
+  ctx.dungeons = DB.dungeons ~= false
+  ctx.allowElite = DB.allowElite
+  ctx.greenRange = safe(GetQuestGreenRange, "player")
+  ctx.completed = GetCompleted()
+  ctx.active, ctx.xpOverride, ctx.unknown = GetActive()
+  ctx.rep, ctx.items = OFA.ReadReputation(), OFA.ReadMaterials()
+  -- quest log slots: the limit of the game and how many are taken (quests outside the database count too)
+  local maxq
+  if C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept then maxq = safe(C_QuestLog.GetMaxNumQuestsCanAccept) end
+  ctx.logMax = (type(maxq) == "number" and maxq > 0) and maxq or (MAX_QUESTS or 20)
+  ctx.logUsed = U.count(ctx.active) + (ctx.unknown or 0)
+  return ctx
+end
+
+-- reputation with the factions some quests need (Blizzard bar value: 0 neutral, 3000 friendly, ...)
+function OFA.ReadReputation()
+  local rep = {}
+  for f in pairs(OFA.Router.repFactions or {}) do
+    local v
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+      local ok, d = pcall(C_Reputation.GetFactionDataByID, f)
+      if ok and type(d) == "table" and d.name then v = d.currentStanding end
+    end
+    if v == nil and GetFactionInfoByID then
+      local ok, name, _, _, _, _, barValue = pcall(GetFactionInfoByID, f)
+      if ok and name and type(barValue) == "number" then v = barValue end
+    end
+    rep[f] = v                                     -- nil: faction not met yet (neutral)
+  end
+  return rep
+end
+
+-- materials some quests need (crafted, auction house, fishing): how many you have (bags + bank)
+function OFA.ReadMaterials()
+  local have = {}
+  local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+  if not count then return have end
+  for id in pairs(OFA.Router.matItems or {}) do
+    local ok, n = pcall(count, id, true)
+    if ok and type(n) == "number" and n > 0 then have[id] = n end
+  end
+  return have
+end
+
+local function matSignature(items)
+  local t = {}
+  for id, n in pairs(items or {}) do t[#t + 1] = id .. ":" .. n end
+  table.sort(t)
+  return table.concat(t, ",")
+end
+
+---------------------------------------------------------------- recompute
+OFA.sessionSkip = {}
+
+-- log fingerprint: which quests are there and whether they are complete (counters don't matter: they don't change the route)
+local function logSignature(ctx)
+  local ids = {}
+  for id, a in pairs(ctx.active) do ids[#ids + 1] = id * 2 + (a.complete and 1 or 0) end
+  table.sort(ids)
+  local n = 0
+  for _ in pairs(ctx.completed) do n = n + 1 end
+  return table.concat(ids, ",") .. "|" .. n .. "|" .. ctx.level
+end
+OFA.logSignature = logSignature
+local errorShown = false
+function OFA.Recompute()
+  if not SousouPathDB then return end
+  local ctx = OFA.BuildContext()
+  local t0 = debugprofilestop and debugprofilestop() or 0
+  local ok, plan = pcall(OFA.ZonePicker.PlanAuto, ctx, 30, SousouPathDB.autoZones ~= false)
+  if not ok then
+    OFA.lastError = plan
+    if not errorShown then errorShown = true; say("planner error: " .. tostring(plan)) end
+    return
+  end
+  local ok2, sug = pcall(OFA.Advisor.Suggest, ctx)
+  OFA.ctx, OFA.plan, OFA.suggestion = ctx, plan, ok2 and sug or nil
+  OFA.lastSig = logSignature(ctx)
+  pcall(OFA.Guide.Update, ctx, plan)
+  OFA.planMs = (debugprofilestop and (debugprofilestop() - t0)) or 0
+  local okp, pins = pcall(OFA.Pins.Compute, ctx, plan)
+  OFA.pinsData = okp and pins or {}
+  if not okp then OFA.lastError = pins end
+  if OFA.MapPins then pcall(OFA.MapPins.Refresh) end
+  if OFA.UI then OFA.UI.Refresh() end
+  if OFA.Window then OFA.Window.Refresh() end
+  OFA.recomputes = (OFA.recomputes or 0) + 1
+end
+
+-- Light refresh (QUEST_LOG_UPDATE fires on every mob killed or item looted): only re-reads the log.
+-- The route is recomputed only when the set of quests or their completion state changes.
+function OFA.LightRefresh()
+  if not (SousouPathDB and OFA.ctx) then return end
+  local ctx = OFA.ctx
+  local active, override, unknown = GetActive()
+  local probe = { active = active, completed = ctx.completed, level = UnitLevel("player") or ctx.level }
+  if logSignature(probe) ~= OFA.lastSig then
+    OFA.RequestRecompute(0.5)
+    return
+  end
+  ctx.active, ctx.xpOverride, ctx.unknown = active, override, unknown
+  ctx.xp, ctx.xpMax = UnitXP("player") or ctx.xp, UnitXPMax("player") or ctx.xpMax
+  OFA.lightRefreshes = (OFA.lightRefreshes or 0) + 1
+  if OFA.UI then OFA.UI.Refresh() end
+end
+
+-- real pace: XP earned this session
+local lastXP, lastMax, lastLvl
+function OFA.OnXP()
+  local xp, mx, lvl = UnitXP("player") or 0, UnitXPMax("player") or 0, UnitLevel("player") or 1
+  if lastXP then
+    local gained = (lvl > lastLvl) and ((lastMax - lastXP) + xp) or (xp - lastXP)
+    if gained > 0 then OFA.Guide.AddXP(GetTime and GetTime() or 0, gained) end
+  end
+  lastXP, lastMax, lastLvl = xp, mx, lvl
+end
+
+local pending = false
+function OFA.RequestRecompute(delay)
+  if pending then return end
+  pending = true
+  C_Timer.After(delay or 0.3, function()
+    pending = false
+    OFA.Recompute()
+  end)
+end
+
+---------------------------------------------------------------- zones
+local zoneLookup
+local function buildZoneLookup()
+  zoneLookup = {}
+  for area, Z in pairs(OFA.Zones) do
+    if not Z.hub then
+      local full = Z.name:lower():gsub("[^%a]", "")
+      zoneLookup[full] = area
+      zoneLookup[(Z.name:lower():match("^(%a+)"))] = area
+    end
+  end
+end
+
+local zoneList = OFA.ZoneList
+
+local function describeZones()
+  local names = {}
+  for _, z in ipairs(zoneList()) do
+    if SousouPathDB.zones[z.area] then names[#names + 1] = z.name end
+  end
+  return #names > 0 and table.concat(names, ", ") or "none"
+end
+
+---------------------------------------------------------------- slash
+local handlers = {}
+
+handlers.dungeons = function(arg)
+  arg = (arg or ""):lower()
+  if arg == "on" then SousouPathDB.dungeons = true
+  elseif arg == "off" then SousouPathDB.dungeons = false
+  else SousouPathDB.dungeons = not (SousouPathDB.dungeons ~= false) end
+  say("dungeon quests in the route: " .. (SousouPathDB.dungeons ~= false and "yes" or "no"))
+  OFA.Recompute()
+end
+
+handlers.zone = function(arg)
+  if not zoneLookup then buildZoneLookup() end
+  local cmd, rest = (arg or ""):match("^(%S*)%s*(.-)$")
+  cmd = cmd:lower()
+  local function resolve(word)
+    word = (word or ""):lower():gsub("[^%a]", "")
+    return zoneLookup[word]
+  end
+  if cmd == "add" or cmd == "remove" then
+    local a = resolve(rest)
+    if not a then say("unknown zone. Use /sp zones"); return end
+    SousouPathDB.zones[a] = (cmd == "add") or nil
+  elseif cmd == "" then
+    say("usage: /sp zone <name...>  or  /sp zone add|remove <name>")
+    return
+  else
+    local set, any = {}, false
+    for word in (cmd .. " " .. rest):gmatch("%S+") do
+      local a = resolve(word)
+      if a then set[a] = true; any = true end
+    end
+    if not any then say("no zone recognized. Use /sp zones"); return end
+    SousouPathDB.zones = set
+  end
+  say("zones: " .. describeZones())
+  OFA.Recompute()
+end
+
+handlers.zones = function()
+  local t = {}
+  for _, z in ipairs(zoneList()) do
+    t[#t + 1] = string.format("%s%s (%d-%d)", SousouPathDB.zones[z.area] and "[x] " or "[ ] ", z.name, z.min, z.max)
+  end
+  say(table.concat(t, " | "))
+end
+
+handlers.skip = function()
+  local st = OFA.Guide.Shown()
+  if not st then say("no stop to skip"); return end
+  local n = 0
+  for _, it in ipairs(st.items) do
+    if not (OFA.ctx and OFA.Guide.ItemDone(it, OFA.ctx)) then
+      if it.kind == "dungeon" then
+        OFA.sessionSkip["d:" .. it.inst] = true
+        SousouPathDB.ignoredDungeons[it.inst] = true
+      elseif it.q then
+        OFA.sessionSkip[it.q] = true
+      end
+      n = n + 1
+    end
+  end
+  OFA.Guide.snap = nil
+  say(string.format("stop skipped (%d steps) until /reload; /sp unskip to bring it back", n))
+  OFA.Recompute()
+end
+
+handlers.unskip = function()
+  OFA.sessionSkip = {}
+  SousouPathDB.ignored = {}
+  SousouPathDB.ignoredDungeons = {}
+  say("ignored quests and dungeons restored")
+  OFA.Recompute()
+end
+
+handlers.elite = function(arg)
+  arg = (arg or ""):lower()
+  if arg == "on" then SousouPathDB.allowElite = true
+  elseif arg == "off" then SousouPathDB.allowElite = false
+  else SousouPathDB.allowElite = not SousouPathDB.allowElite end
+  say("elite quests: " .. (SousouPathDB.allowElite and "included" or "excluded"))
+  OFA.Recompute()
+end
+
+handlers.plan = function()
+  if not OFA.plan then say("no plan"); return end
+  local p = OFA.plan
+  say(string.format("plan: %d steps, level %d->%d, ~%s", #p.steps, p.startLevel, p.endLevel, U.fmtTime(p.seconds)))
+  for i = 1, math.min(10, #p.steps) do
+    local a, b = OFA.UI.StepText(p.steps[i])
+    say(i .. ". " .. a .. (b and (" - " .. b) or ""))
+  end
+end
+
+handlers.where = function()
+  local pos, ui = GetPlayerPos()
+  local build = select(4, GetBuildInfo())
+  if pos then
+    say(string.format("uiMapID %s, zone %s (%s), x=%.1f y=%.1f, build %s", tostring(ui), tostring(pos.z), OFA.Zones[pos.z].name, pos.x, pos.y, tostring(build)))
+  else
+    say("uiMapID " .. tostring(ui) .. " (not a supported zone), build " .. tostring(build))
+  end
+end
+
+handlers.debug = function()
+  local n = 0
+  for _ in pairs(OFA.Data.quests) do n = n + 1 end
+  say(string.format("quests in DB: %d | plan: %d steps in %.1f ms | log quests not in DB: %d",
+    n, OFA.plan and #OFA.plan.steps or 0, OFA.planMs or 0, OFA.ctx and OFA.ctx.unknown or 0))
+  say(string.format("route recomputes: %d | light refreshes: %d", OFA.recomputes or 0, OFA.lightRefreshes or 0))
+  if OFA.lastError then say("last error: " .. tostring(OFA.lastError)) end
+  if OFA.ctx then
+    say(string.format("level %d, route: %s, zones: %s, completed: %d, in log: %d",
+      OFA.ctx.level, OFA.ctx.profile.name, describeZones(), U.count(OFA.ctx.completed), U.count(OFA.ctx.active)))
+  end
+end
+
+handlers.dungeon = function(arg)
+  local s = OFA.suggestion
+  if (arg or ""):lower() == "ignore" and s then
+    SousouPathDB.ignoredDungeons[s.dungeon.id] = true
+    say("dungeon ignored: " .. s.dungeon.name)
+    OFA.Recompute()
+  elseif s then
+    say(string.format("%s: %d linked quests (%d in log). Entrance: zone %d (%.1f, %.1f)%s",
+      s.dungeon.name, s.n, #s.active, s.dungeon.entrance.z, s.dungeon.entrance.x, s.dungeon.entrance.y,
+      s.dungeon.verify and " [to verify]" or ""))
+  else
+    say("no dungeon recommended right now")
+  end
+end
+
+handlers.style = function(arg)
+  local k = (arg or ""):upper()
+  if OFA.Skin.Set(k) then
+    say("box style: " .. k .. " " .. OFA.Skin.LIST[k].name)
+  else
+    say("usage: /sp style A|B|C  (A Night, B Classic WoW, C Minimal glass) - now: " .. OFA.Skin.Key())
+  end
+end
+
+handlers.config = function() OFA.Window.Toggle("options") end
+handlers.wizard = function() OFA.Wizard.Open() end
+handlers.menu = function() OFA.BlizzOptions.Open() end
+
+handlers.pins = function(arg)
+  arg = (arg or ""):lower()
+  local P = SousouPathDB.pins
+  if arg == "map" then P.map = not P.map
+  elseif arg == "minimap" then P.minimap = not P.minimap
+  elseif arg == "on" then P.map, P.minimap = true, true
+  elseif arg == "off" then P.map, P.minimap = false, false
+  elseif arg == "debug" then
+    local st = OFA.MapPins.Stats()
+    say(string.format("pins: %d computed, %d on map, %d on minimap, map hooked: %s%s", st.pins, st.world, st.mini, tostring(st.hooked), st.err and (" (error: " .. st.err .. ")") or ""))
+    return
+  else
+    say("usage: /sp pins on|off|map|minimap|debug  (map: " .. tostring(P.map) .. ", minimap: " .. tostring(P.minimap) .. ")")
+    return
+  end
+  OFA.MapPins.Refresh()
+  say(string.format("quest pins - map: %s, minimap: %s", P.map and "yes" or "no", P.minimap and "yes" or "no"))
+end
+
+handlers.minimap = function(arg)
+  arg = (arg or ""):lower()
+  local show
+  if arg == "on" then show = true elseif arg == "off" then show = false else show = SousouPathDB.minimap.hide end
+  OFA.Minimap.SetShown(show)
+  say("minimap button: " .. (show and "shown" or "hidden"))
+end
+
+handlers.lock = function(arg)
+  arg = (arg or ""):lower()
+  if arg == "on" then SousouPathDB.locked = true
+  elseif arg == "off" then SousouPathDB.locked = false
+  else SousouPathDB.locked = not SousouPathDB.locked end
+  say("positions " .. (SousouPathDB.locked and "locked" or "unlocked (drag the box and the arrow)"))
+end
+
+handlers.arrow = function(arg)
+  arg = (arg or ""):lower()
+  if arg == "reset" then
+    SousouPathDB.arrowPos = nil
+    OFA.Arrow.Reanchor()
+    say("arrow re-attached to the box")
+  elseif arg == "off" or arg == "on" then
+    SousouPathDB.arrow = (arg == "on")
+    OFA.Recompute()
+  else
+    say("usage: /sp arrow reset | on | off  (drag the arrow to move it)")
+  end
+end
+handlers.show = function() OFA.UI.Show() end
+handlers.hide = function() OFA.UI.Hide() end
+handlers.replan = function() OFA.Recompute() end
+
+handlers.reset = function()
+  SousouPathDB = nil
+  say("settings reset: type /reload")
+end
+
+local function help()
+  say("commands: /sp (window) [show|hide (box)|config|plan|skip|unskip|replan|where|debug|lock|wizard|menu|minimap|pins]")
+  say("  /sp dungeons [on|off]   /sp zone <names>   /sp zones")
+  say("  /sp elite [on|off]   /sp dungeon [ignore]   /sp arrow reset   /sp style A|B|C   /sp reset")
+end
+
+SLASH_SOUSOUPATH1 = "/sp"
+SLASH_SOUSOUPATH2 = "/sousou"
+SlashCmdList["SOUSOUPATH"] = function(msg)
+  local cmd, rest = (msg or ""):match("^(%S*)%s*(.-)$")
+  cmd = cmd:lower()
+  if cmd == "" then
+    if OFA.Window then OFA.Window.Toggle("route") end
+  elseif handlers[cmd] then
+    local ok, err = pcall(handlers[cmd], rest)
+    if not ok then say("error: " .. tostring(err)) end
+  else
+    help()
+  end
+end
+
+---------------------------------------------------------------- events
+-- Saved per CHARACTER (SousouPathCharDB): the zones, the wizard, ignored quests and the route choices.
+-- Shared by the account (SousouPathDB): box style, pins, positions, minimap button.
+-- The code keeps using SousouPathDB.<key>: these keys are redirected to the character table.
+local CHAR_KEYS = { zones = true, wizardDone = true, ignored = true, ignoredDungeons = true,
+  dungeons = true, autoZones = true, allowElite = true }
+OFA.CHAR_KEYS = CHAR_KEYS
+
+function OFA.ApplyDefaults()
+  local DB = SousouPathDB
+  SousouPathCharDB = SousouPathCharDB or {}
+  for k, v in pairs(DEFAULTS) do
+    if DB[k] == nil then
+      if type(v) == "table" then DB[k] = U.copy(v) else DB[k] = v end
+    end
+  end
+  if not DB.zones then
+    local _, _, raceID = UnitRace("player")
+    DB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
+  end
+end
+
+local function init()
+  SousouPathDB = SousouPathDB or {}
+  SousouPathCharDB = SousouPathCharDB or {}
+  local DB = SousouPathDB
+  -- older versions kept these per account: drop them (each character gets its own wizard and zones)
+  for k in pairs(CHAR_KEYS) do rawset(DB, k, nil) end
+  setmetatable(DB, {
+    __index = function(_, k) if CHAR_KEYS[k] then return SousouPathCharDB[k] end end,
+    __newindex = function(t, k, v) if CHAR_KEYS[k] then SousouPathCharDB[k] = v else rawset(t, k, v) end end,
+  })
+  OFA.ApplyDefaults()
+  OFA.Router.Prepare()
+  -- character faction
+  do
+    local _, _, raceID = UnitRace("player")
+    local grp = UnitFactionGroup and select(1, UnitFactionGroup("player"))
+    OFA.PlayerFaction = (grp == "Horde" and "H") or (grp == "Alliance" and "A") or OFA.RaceFaction[raceID or 0] or "A"
+  end
+  -- real map sizes (yards) to estimate travel times better
+  if C_Map and C_Map.GetMapWorldSize then
+    for _, Z in pairs(OFA.Zones) do
+      if Z.ui then
+        local ok, w = pcall(C_Map.GetMapWorldSize, Z.ui)
+        if ok and type(w) == "number" and w > 100 then Z.yd = w end
+      end
+    end
+  end
+  if not DB.zones then
+    local _, _, raceID = UnitRace("player")
+    DB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
+  end
+  buildZoneLookup()
+end
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("ADDON_LOADED")
+frame:SetScript("OnEvent", function(self, event, arg1)
+  if event == "ADDON_LOADED" then
+    if arg1 ~= ADDON then return end
+    init()
+    self:UnregisterEvent("ADDON_LOADED")
+    self:RegisterEvent("PLAYER_LOGIN")
+  elseif event == "PLAYER_LOGIN" then
+    OFA.ApplyDefaults()                    -- the character table is ready now (and complete for a new character)
+    if OFA.UI then
+      local ok, err = pcall(OFA.UI.Create)
+      if not ok then say("UI error: " .. tostring(err)) end
+    end
+    if OFA.Minimap then
+      local ok, err = pcall(OFA.Minimap.Create)
+      if not ok then say("minimap button error: " .. tostring(err)) end
+    end
+    if OFA.BlizzOptions then
+      local ok, err = pcall(OFA.BlizzOptions.Register)
+      if not ok then say("options panel error: " .. tostring(err)) end
+    end
+    for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
+      "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE",
+      "UPDATE_FACTION", "BAG_UPDATE_DELAYED" }) do
+      self:RegisterEvent(e)
+    end
+    OFA.OnXP()
+    OFA.RequestRecompute(1.0)
+    if not SousouPathDB.wizardDone then
+      C_Timer.After(2.0, function()
+        if OFA.Wizard and not SousouPathDB.wizardDone then OFA.Wizard.Open() end
+      end)
+    end
+  elseif event == "QUEST_LOG_UPDATE" then
+    OFA.LightRefresh()
+  elseif event == "PLAYER_XP_UPDATE" then
+    OFA.OnXP()
+  elseif event == "BAG_UPDATE_DELAYED" then
+    -- recompute only if the materials some quests need changed (bags change all the time)
+    local sig = matSignature(OFA.ReadMaterials())
+    if sig ~= OFA.matSig then OFA.matSig = sig; OFA.RequestRecompute(1.0) end
+  elseif event == "UPDATE_FACTION" then
+    local rep = OFA.ReadReputation()
+    local t = {}
+    for f, v in pairs(rep) do t[#t + 1] = f .. ":" .. math.floor((v or 0) / 250) end
+    table.sort(t)
+    local sig = table.concat(t, ",")
+    if sig ~= OFA.repSig then OFA.repSig = sig; OFA.RequestRecompute(2.0) end
+  else
+    OFA.RequestRecompute(0.5)
+  end
+end)

@@ -1,0 +1,131 @@
+local ADDON, OFA = ...
+-- Route preview: follows the route from the current state to the level cap, plan after plan, as a player would
+-- (picks up, completes, turns in, stays where the plan ends). Used by the wizard summary.
+-- It runs one plan per call to Sim.Advance, so the game never freezes (the wizard calls it once per frame).
+local Sim = {}
+OFA.Sim = Sim
+
+local MAX_PLANS, STEPS_PER_PLAN = 90, 40
+
+local function copySet(t)
+  local o = {}
+  for k, v in pairs(t or {}) do o[k] = (type(v) == "table") and { complete = v.complete } or v end
+  return o
+end
+
+-- ctx: a context like OFA.BuildContext() (zones = the chosen ones). Returns a simulation state.
+function Sim.New(ctx)
+  local c = {}
+  for k, v in pairs(ctx) do c[k] = v end
+  c.completed, c.active = copySet(ctx.completed), copySet(ctx.active)
+  c.zones = copySet(ctx.zones)
+  c.rep = copySet(ctx.rep)
+  c.xpOverride = {}
+  return {
+    ctx = c, startLevel = ctx.level, seconds = 0, quests = 0, dungeons = 0, plans = 0,
+    zoneSteps = {}, zoneLv = {}, zoneFirst = {}, order = 0, firstStops = nil, done = false, sameLevel = 0,
+  }
+end
+
+local function track(st, s)
+  local Z = OFA.Zones[s.z]
+  if not Z or Z.hub or s.kind == "dungeon" then return end
+  local z = s.z
+  st.zoneSteps[z] = (st.zoneSteps[z] or 0) + 1
+  st.zoneHist = st.zoneHist or {}
+  local h = st.zoneHist[z] or {}
+  st.zoneHist[z] = h
+  h[s.lvl] = (h[s.lvl] or 0) + 1
+  local lv = st.zoneLv[z]
+  if not lv then
+    st.order = st.order + 1
+    st.zoneFirst[z] = st.order
+    st.zoneLv[z] = { s.lvl, s.lvl }
+  else
+    if s.lvl < lv[1] then lv[1] = s.lvl end
+    if s.lvl > lv[2] then lv[2] = s.lvl end
+  end
+end
+
+-- one plan; returns true when finished
+function Sim.Advance(st)
+  if st.done then return true end
+  local ctx = st.ctx
+  local maxL = OFA.MAX_LEVEL or 60
+  if ctx.level >= maxL or st.plans >= MAX_PLANS then st.done = true; return true end
+  local plan = OFA.ZonePicker.PlanAuto(ctx, STEPS_PER_PLAN, ctx.autoZones ~= false)
+  if ctx.autoZone then ctx.zones[ctx.autoZone] = true end
+  st.plans = st.plans + 1
+  if #plan.steps == 0 then st.done = true; return true end
+  if not st.firstStops then
+    st.firstStops = {}
+    for _, s in ipairs(OFA.QuestList.Stops(ctx, plan)) do
+      if #st.firstStops < 3 then st.firstStops[#st.firstStops + 1] = s.title end
+    end
+  end
+  for _, s in ipairs(plan.steps) do
+    track(st, s)
+    if s.kind == "pickup" then ctx.active[s.q] = ctx.active[s.q] or { complete = false }
+    elseif s.kind == "objective" then ctx.active[s.q] = { complete = true }
+    elseif s.kind == "dungeon" then
+      st.dungeons = st.dungeons + 1
+      for _, d in ipairs(s.quests or {}) do ctx.active[d] = { complete = true } end
+    elseif s.kind == "turnin" then
+      ctx.completed[s.q] = true
+      ctx.active[s.q] = nil
+      st.quests = st.quests + 1
+      local q = OFA.Data.quests[s.q]
+      if q then local w = { rep = ctx.rep }; OFA.Router.GainRep(w, q); ctx.rep = w.rep end
+    end
+  end
+  local last = plan.steps[#plan.steps]
+  ctx.pos = { z = last.z, x = last.x, y = last.y }
+  st.seconds = st.seconds + (plan.seconds or 0)
+  local before = ctx.level
+  ctx.level = math.max(plan.endLevel or ctx.level, ctx.level)
+  ctx.xp = plan.endXP or 0
+  ctx.xpMax = nil
+  if ctx.level == before then st.sameLevel = st.sameLevel + 1 else st.sameLevel = 0 end
+  if st.sameLevel >= 4 then st.done = true end
+  if ctx.level >= maxL then st.done = true end
+  return st.done
+end
+
+-- summary of a finished (or partial) simulation
+function Sim.Summary(st)
+  -- only the zones where you really spend time (at least 3% of the steps and 10 steps): passing through does not count
+  local total = 0
+  for _, n in pairs(st.zoneSteps) do total = total + n end
+  local minSteps = math.max(10, total * 0.03)
+  local zones = {}
+  for z, n in pairs(st.zoneSteps) do
+    if n >= minSteps then
+      -- level range where most of the time is spent (5th-80th percentile), not the odd return later on
+      local h, lo, hi, acc = st.zoneHist[z], nil, nil, 0
+      for lvl = 1, 80 do
+        local c = h[lvl]
+        if c then
+          acc = acc + c
+          if not lo and acc >= n * 0.05 then lo = lvl end
+          if not hi and acc >= n * 0.80 then hi = lvl end
+        end
+      end
+      zones[#zones + 1] = { z = z, name = OFA.Zones[z].name, from = lo or st.zoneLv[z][1], to = hi or st.zoneLv[z][2], steps = n }
+    end
+  end
+  table.sort(zones, function(a, b)
+    if a.from ~= b.from then return a.from < b.from end
+    return st.zoneFirst[a.z] < st.zoneFirst[b.z]
+  end)
+  return {
+    hours = st.seconds / 3600, quests = st.quests, dungeons = st.dungeons, zones = zones,
+    fromLevel = st.startLevel, toLevel = st.ctx.level, reached = st.ctx.level >= (OFA.MAX_LEVEL or 60),
+    firstStops = st.firstStops or {}, progress = (st.ctx.level - st.startLevel) / math.max(1, (OFA.MAX_LEVEL or 60) - st.startLevel),
+  }
+end
+
+function Sim.RunSync(ctx)
+  local st = Sim.New(ctx)
+  while not Sim.Advance(st) do end
+  return Sim.Summary(st)
+end

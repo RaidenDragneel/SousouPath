@@ -1,0 +1,887 @@
+local ADDON, OFA = ...
+local U, S = OFA.Util, OFA.Scorer
+local R = {}
+OFA.Router = R
+
+local SPEED = 7                      -- yd/s on foot
+local PICKUP_SEC, TURNIN_SEC = 10, 10
+local R_PICK = 450                   -- yards: nearby pickups/turn-ins are taken together (same "hub")
+local R_OBJ = 400                    -- yards: overlapping objectives are done in the same loop
+local R_EN_ROUTE = 1000              -- yards: "on the way" pickups relative to the bundle
+local MAX_BUNDLE, TOP_SEEDS = 16, 10
+local IMMEDIATE_YD = 350               -- turn-ins already complete within this distance of the player: first of all
+-- XP from mobs killed while doing objectives, as a share of quest XP.
+-- Only used to simulate levels (when you will level up within the plan). TO TUNE.
+R.MOB_XP_FACTOR = 0.8
+-- a bundle in another zone must yield at least 1/STAY times the current zone's best to make you leave
+R.STAY = 0.45
+-- what a quest whose turn-in is in another zone is worth NOW (the XP arrives when you turn it in)
+R.DEFER_CREDIT = 0.6
+-- weight of the destination zone's richness: min(MAX, BASE + STEP * quests available there)
+R.RICH, R.RICH_BASE, R.RICH_STEP, R.RICH_MAX = true, 0.55, 0.06, 1.25
+
+---------------------------------------------------------------- geography
+local function ydPerUnit(z)
+  local Z = OFA.Zones[z]
+  return ((Z and Z.yd) or 3500) / 100
+end
+
+local zoneMemo = {}
+local function zoneTravel(a, b)
+  if a == b then return 0 end
+  if not zoneMemo[a] then
+    local dist, done = { [a] = 0 }, {}
+    while true do
+      local best, bd
+      for z, d in pairs(dist) do
+        if not done[z] and (not bd or d < bd) then best, bd = z, d end
+      end
+      if not best then break end
+      done[best] = true
+      for _, e in ipairs(OFA.ZoneEdges) do
+        local u, v, w = e[1], e[2], e[3]
+        if u == best and (not dist[v] or bd + w < dist[v]) then dist[v] = bd + w end
+        if v == best and (not dist[u] or bd + w < dist[u]) then dist[u] = bd + w end
+      end
+    end
+    zoneMemo[a] = dist
+  end
+  return zoneMemo[a][b] or 1200
+end
+
+-- Journey between two zones: zones crossed, mode and time of each leg (walk/boat/zeppelin/tram)
+function R.Journey(a, b)
+  if a == b then return { zones = { a }, modes = {}, legs = {}, seconds = 0 } end
+  local dist, prev, pmode, pw, done = { [a] = 0 }, {}, {}, {}, {}
+  while true do
+    local best, bd
+    for z, d in pairs(dist) do
+      if not done[z] and (not bd or d < bd) then best, bd = z, d end
+    end
+    if not best then break end
+    done[best] = true
+    for _, e in ipairs(OFA.ZoneEdges) do
+      local u, v, w, m = e[1], e[2], e[3], e[4] or "walk"
+      if u == best and (not dist[v] or bd + w < dist[v]) then dist[v], prev[v], pmode[v], pw[v] = bd + w, u, m, w end
+      if v == best and (not dist[u] or bd + w < dist[u]) then dist[u], prev[u], pmode[u], pw[u] = bd + w, v, m, w end
+    end
+  end
+  if not dist[b] then return nil end
+  local zones, modes, legs, z = {}, {}, {}, b
+  while z do
+    table.insert(zones, 1, z)
+    if prev[z] then table.insert(modes, 1, pmode[z]); table.insert(legs, 1, pw[z]) end
+    z = prev[z]
+  end
+  return { zones = zones, modes = modes, legs = legs, seconds = math.min(dist[b], 1500) }
+end
+
+-- mount from level 40 (+60%); jumps between zones are capped by flight paths (~25 min)
+local MOUNT_LEVEL, MOUNT_MUL, FLIGHT_CAP = 40, 1.6, 1500
+local speedMul = 1
+function R.SetLevel(lvl) speedMul = (lvl >= MOUNT_LEVEL) and MOUNT_MUL or 1 end
+
+-- druids from level 10: "Teleport: Moonglade" there, the Nighthaven flight master back to their capital
+local MOONGLADE, druidHome = 493, nil
+function R.SetTraveller(ctx)
+  druidHome = nil
+  if ctx.classBit == 2 ^ 10 then druidHome = (ctx.faction == "H") and 1638 or 1657 end
+end
+
+local function travel(a, b)
+  if not a or not b then return 0 end
+  if a.z == b.z then
+    return U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul)
+  end
+  local t = math.min(zoneTravel(a.z, b.z), FLIGHT_CAP) / speedMul
+  if druidHome then
+    if b.z == MOONGLADE then t = math.min(t, 40)
+    elseif a.z == MOONGLADE then t = math.min(t, 240 + math.min(zoneTravel(druidHome, b.z), FLIGHT_CAP) / speedMul) end
+  end
+  return t
+end
+R.travel = travel
+R.zoneTravel = zoneTravel
+
+local function pdist(a, b)            -- distance in yards (1e9 if different zones)
+  if a.z ~= b.z then return 1e9 end
+  return U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z)
+end
+
+---------------------------------------------------------------- data preparation
+local prepared = false
+R.NOT_LEVELING = { [60860] = true, [60870] = true }   -- "Your Reward has Arrived!", "A Special Gift"
+
+function R.Prepare()
+  if prepared then return end
+  prepared = true
+  OFA.DungeonById = {}
+  for _, d in ipairs(OFA.Dungeons or {}) do OFA.DungeonById[d.id] = d end
+  OFA.uiToZone = {}
+  for z, info in pairs(OFA.Zones) do
+    if info.ui then OFA.uiToZone[info.ui] = z end
+  end
+  OFA.Followups = {}
+  R.all = {}
+  R.repFactions, R.matItems = {}, {}
+  local function addFollow(pre, id)
+    local t = OFA.Followups[pre]
+    if not t then t = {}; OFA.Followups[pre] = t end
+    t[#t + 1] = id
+  end
+  -- Forever reward quests (gifts, login rewards): not leveling quests
+  for id in pairs(R.NOT_LEVELING) do OFA.Data.quests[id] = nil end
+  for id, q in pairs(OFA.Data.quests) do
+    q.id = id
+    q.P = (q.s and q.s.x) and q.s or nil
+    q.F = (q.f and q.f.x) and q.f or nil
+    -- level missing in the database (0): never "your level"; use the minimum level and the zone's level range
+    if not q.lvl or q.lvl < 1 then
+      local where = q.P or q.F
+      local Z = where and OFA.Zones[where.z]
+      local zmin = (Z and not Z.hub) and Z.min or 1
+      q.lvl = math.max(q.min or 1, zmin)
+      q.lvlGuess = true
+    end
+    -- objectives with an item that has no place on the map: vendor (buy it there) or materials (need it in bags)
+    local srcs = OFA.Data.itemSrc
+    if srcs and not q.inst then
+      for _, o in ipairs(q.o or {}) do
+        local src = o.t == "item" and not o.p and not o.c and o.id and srcs[o.id]
+        if src and src.v then
+          local want = q.oz or (q.P and q.P.z) or src.v[1][1]
+          local pts = {}
+          for _, v in ipairs(src.v) do if v[1] == want then pts[#pts + 1] = { v[2], v[3] } end end
+          if #pts == 0 then want = src.v[1][1]; for _, v in ipairs(src.v) do if v[1] == want then pts[#pts + 1] = { v[2], v[3] } end end end
+          if not q.oz or q.oz == want then
+            q.oz = want
+            o.p, o.c, o.buy = pts, pts[1], true
+            for _, v in ipairs(src.v) do if v[1] == want then o.vendor = v[4]; break end end
+          end
+        elseif src and src.m then
+          q.mats = q.mats or {}
+          q.mats[#q.mats + 1] = o.id
+          R.matItems[o.id] = true
+        end
+      end
+    end
+    if q.minRep then R.repFactions[q.minRep[1]] = true end
+    if q.maxRep then R.repFactions[q.maxRep[1]] = true end
+    if q.inst then
+      local d = OFA.DungeonById[q.inst]
+      q.O = d and d.entrance or nil
+    else
+      local sx, sy, n = 0, 0, 0
+      for _, o in ipairs(q.o or {}) do
+        if o.c then sx = sx + o.c[1]; sy = sy + o.c[2]; n = n + 1 end
+      end
+      if n > 0 and q.oz then q.O = { z = q.oz, x = sx / n, y = sy / n } end
+    end
+    -- objective centers (one per distinct area) to estimate the loop better
+    q.Os = {}
+    if not q.inst and q.oz then
+      for _, o in ipairs(q.o or {}) do
+        if o.c then
+          local dup = false
+          for _, e in ipairs(q.Os) do
+            if U.dist(e.x, e.y, o.c[1], o.c[2]) * ydPerUnit(q.oz) < 250 then dup = true; break end
+          end
+          if not dup then q.Os[#q.Os + 1] = { z = q.oz, x = o.c[1], y = o.c[2] } end
+        end
+      end
+    end
+    q.work = S.workSeconds(q)
+    for _, p in ipairs(q.pre or {}) do addFollow(p, id) end
+    for _, p in ipairs(q.preAll or {}) do addFollow(p, id) end
+    R.all[#R.all + 1] = q
+  end
+  table.sort(R.all, function(a, b) return a.id < b.id end)
+end
+
+---------------------------------------------------------------- eligibility
+-- sim = { lvl, completed, active }; opts = { ignoreZone, ignoreDungeon, maxOver }
+-- Blizzard green range (how many levels below you a quest stays green; below that it is grey)
+function R.GreenRange(lvl)
+  if lvl <= 5 then return 5 end
+  if lvl <= 39 then return 5 + math.floor(lvl / 10) end
+  if lvl <= 59 then return 1 + math.floor(lvl / 5) end
+  return 9
+end
+
+
+-- reputation value (Blizzard bar value: 0 neutral, 3000 friendly, 9000 honored...) with a faction:
+-- the simulated one along the route if any, else the one read from the game, else neutral
+function R.RepOf(ctx, sim, f)
+  local v = sim and sim.rep and sim.rep[f]
+  if v == nil then v = ctx.rep and ctx.rep[f] end
+  return v or 0
+end
+
+local function gainRep(sim, q)
+  if not q.rep then return end
+  sim.rep = sim.rep or {}
+  for _, r in ipairs(q.rep) do
+    if R.repFactions[r[1]] then sim.rep[r[1]] = (sim.rep[r[1]] or 0) + r[2] end
+  end
+end
+R.GainRep = gainRep
+
+function R.eligible(q, ctx, sim, opts)
+  opts = opts or {}
+  local profile = ctx.profile
+  local lvl = sim.lvl
+  if sim.completed[q.id] or sim.active[q.id] or ctx.ignored[q.id] then return false end
+  if not q.P then return false end
+  if q.s and q.s.item then return false end
+  if (q.min or 1) > lvl then return false end
+  if q.maxl and lvl > q.maxl then return false end
+  local ql = q.lvl
+  if not ql or ql < 1 then ql = lvl end
+  if ql > lvl + (opts.maxOver or profile.maxOver) + (sim.relax or 0) then return false end
+  -- Grey quests are NOT excluded: the score already counts their reduced XP (10-40%) and the planner takes them only
+  -- when they are almost free (on the way) or open a chain. Measured: excluding them makes the route 7-11% slower.
+  if q.fac and ctx.faction and q.fac ~= ctx.faction then return false end
+  -- reputation: from the game, plus what the route earns on the way (sim.rep)
+  if q.minRep or q.maxRep then
+    local f = (q.minRep or q.maxRep)[1]
+    if q.minRep and R.RepOf(ctx, sim, q.minRep[1]) < q.minRep[2] then return false end
+    if q.maxRep and R.RepOf(ctx, sim, q.maxRep[1]) >= q.maxRep[2] then return false end
+  end
+  -- materials (crafted / auction house / fishing): only if you already have them
+  if q.mats then
+    for _, id in ipairs(q.mats) do
+      if not (ctx.items and (ctx.items[id] or 0) > 0) then return false end
+    end
+  end
+  if q.classes and not U.hasBit(q.classes, ctx.classBit) then return false end
+  if q.races and not U.hasBit(q.races, ctx.raceBit) then return false end
+  if q.elite and not ctx.allowElite and not opts.ignoreElite then return false end
+  if q.parent and not sim.active[q.parent] then return false end
+  if q.next and (sim.completed[q.next] or sim.active[q.next]) then return false end
+  if q.excl then
+    for _, e in ipairs(q.excl) do
+      if sim.completed[e] or sim.active[e] then return false end
+    end
+  end
+  if q.preAll then
+    for _, p in ipairs(q.preAll) do
+      if not sim.completed[p] then return false end
+    end
+  end
+  if q.pre then
+    local any = false
+    for _, p in ipairs(q.pre) do
+      if sim.completed[p] then any = true; break end
+    end
+    if not any then return false end
+  end
+  if q.inst and not opts.ignoreDungeon then
+    if ctx.dungeons == false then return false end
+    local d = OFA.DungeonById[q.inst]
+    if d and lvl < d.rec[1] - 2 then return false end
+  end
+  if q.chain and not opts.ignoreDungeon then
+    -- dungeon pre-chain: don't start it too early. Without dungeons its outdoor quests stay normal quests
+    local d = OFA.DungeonById[q.chain]
+    if d and ctx.dungeons ~= false and lvl < d.rec[1] - 8 then return false end
+  end
+  if not opts.ignoreZone then
+    local Z = OFA.Zones[q.P.z]
+    local selected = ctx.zones[q.P.z]
+    local near = ctx.nearZones
+    local isNear = (not near) or near[q.P.z]
+    local chained = (q.pre or q.preAll) and isNear
+    -- dungeons and their pre-chains: always in the route, even outside the chosen zones (lots of XP)
+    local dungeonOk = q.inst or (q.chain and ctx.dungeons ~= false)
+    -- class quests: essential, in zones near the chosen ones
+    local classOk = q.classes and isNear
+    -- "city" quests (Stormwind, Ironforge): only class, chain, or if you are there
+    local hubOk = Z and Z.hub and (q.classes or (ctx.pos and ctx.pos.z == q.P.z))
+    if not (selected or chained or dungeonOk or classOk or hubOk) then return false end
+  end
+  return true
+end
+
+-- breadcrumb: a quest with nothing to do but walk to an NPC far away (e.g. "Rest and Relaxation", Northshire -> Goldshire)
+local BREAD_YD, AREA_YD = 400, 600
+local function isBreadcrumb(q)
+  if q.work > 0 or q.inst or not (q.P and q.F) then return false end
+  return q.P.z ~= q.F.z or pdist(q.P, q.F) > BREAD_YD
+end
+
+local function collect(ctx, sim)
+  local out = {}
+  for _, q in ipairs(R.all) do
+    if not ctx.ignored[q.id] then
+      local a = sim.active[q.id]
+      if a then
+        out[#out + 1] = { q = q, state = a.complete and "ready" or "active" }
+      elseif R.eligible(q, ctx, sim) then
+        out[#out + 1] = { q = q, state = "avail" }
+      end
+    end
+  end
+  return out
+end
+
+---------------------------------------------------------------- bundle evaluation
+local function orderNN(pos, list)
+  local rem, out, t, cur = {}, {}, 0, pos
+  for i, it in ipairs(list) do rem[i] = it end
+  while #rem > 0 do
+    local bi, bt
+    for i, it in ipairs(rem) do
+      local tt = cur and travel(cur, it.pt) or 0
+      if not bt or tt < bt then bi, bt = i, tt end
+    end
+    local it = table.remove(rem, bi)
+    t = t + bt
+    cur = it.pt
+    out[#out + 1] = it
+  end
+  return out, t, cur
+end
+
+
+
+-- One route through pick-ups, objectives and turn-ins of a bundle, with only the logical order per quest:
+-- pick up -> objectives -> turn in. (A breadcrumb is picked up when you pass its NPC, not first.)
+local function seqTime(pos, seq)
+  local t, cur = 0, pos
+  for _, n in ipairs(seq) do
+    if cur then t = t + travel(cur, n.pt) end
+    cur = n.pt
+  end
+  return t, cur
+end
+
+-- rank of a node inside its quest: 1 pick, 2 work, 3 turn.
+-- A sequence is valid if, for every quest, the pick-up comes first and the turn-in comes after all its objectives.
+local function isValid(seq)
+  local stage, works, need = {}, {}, {}
+  for _, n in ipairs(seq) do
+    if n.r == 2 then need[n.c] = (need[n.c] or 0) + 1 end
+  end
+  for _, n in ipairs(seq) do
+    local c = n.c
+    local st = stage[c] or 0
+    if n.r == 1 then
+      if st > 0 then return false end
+    elseif n.r == 2 then
+      if st == 3 then return false end
+      works[c] = (works[c] or 0) + 1
+    else
+      if (works[c] or 0) < (need[c] or 0) then return false end
+    end
+    if n.r > st then stage[c] = n.r end
+    if n.r ~= 1 and st == 0 and c.state == "avail" then return false end   -- objective/turn-in before its pick-up
+  end
+  return true
+end
+
+-- greedy nearest neighbour among the nodes whose quest is ready for them
+local function orderPrec(pos, nodes)
+  local pickLeft, worksLeft = {}, {}
+  for _, n in ipairs(nodes) do
+    if n.r == 1 then pickLeft[n.c] = 1 elseif n.r == 2 then worksLeft[n.c] = (worksLeft[n.c] or 0) + 1 end
+  end
+  local rem, out, cur = {}, {}, pos
+  for i, n in ipairs(nodes) do rem[i] = n end
+  while #rem > 0 do
+    local bi, bt
+    for i, n in ipairs(rem) do
+      local c = n.c
+      local ok = n.r == 1 or ((pickLeft[c] or 0) == 0 and (n.r == 2 or (worksLeft[c] or 0) == 0))
+      if ok then
+        local tt = cur and travel(cur, n.pt) or 0
+        if not bt or tt < bt then bi, bt = i, tt end
+      end
+    end
+    if not bi then bi = 1 end                    -- safety: should not happen
+    local n = table.remove(rem, bi)
+    if n.r == 1 then pickLeft[n.c] = 0 elseif n.r == 2 then worksLeft[n.c] = worksLeft[n.c] - 1 end
+    out[#out + 1] = n
+    cur = n.pt
+  end
+  return out
+end
+
+-- improvement with a distance matrix: move single nodes (or-opt) and reverse segments (2-opt); a move is kept
+-- only if it shortens the route and keeps the order valid
+local function improvePrec(pos, seq)
+  local n = #seq
+  local D = {}                                   -- D[i][j], index 0 = start position
+  local pts = { [0] = pos }
+  for i = 1, n do pts[i] = seq[i].pt end
+  for i = 0, n do
+    local row = {}
+    for j = 1, n do row[j] = (pts[i] and i ~= j) and travel(pts[i], pts[j]) or 0 end
+    D[i] = row
+  end
+  local idx = {}                                 -- current order as node indices
+  for i = 1, n do idx[i] = i end
+  local function d(a, b) if not b then return 0 end return D[a or 0][b] end
+  local function asSeq(ix) local o = {} for k = 1, n do o[k] = seq[ix[k]] end return o end
+  local improved, passes = true, 0
+  while improved and passes < 4 do
+    improved, passes = false, passes + 1
+    -- or-opt: take the node at position i and insert it before position j
+    for i = 1, n do
+      local a, x, b = idx[i - 1], idx[i], idx[i + 1]
+      local gainRemove = d(a, x) + d(x, b) - d(a, b)
+      if gainRemove > 0.5 then
+        for j = 1, n + 1 do
+          if j ~= i and j ~= i + 1 then
+            local p, q = idx[j - 1], idx[j]
+            if j - 1 == i then p = a end
+            local addCost = d(p, x) + d(x, q) - d(p, q)
+            if addCost < gainRemove - 0.5 then
+              local cand = {}
+              for k = 1, n do if k ~= i then cand[#cand + 1] = idx[k] end end
+              table.insert(cand, (j > i) and (j - 1) or j, x)
+              if isValid(asSeq(cand)) then idx, improved = cand, true; break end
+            end
+          end
+        end
+      end
+    end
+    -- 2-opt: reverse the segment i..j (symmetric travel assumed for the estimate, checked by validity)
+    for i = 1, n - 1 do
+      for j = i + 1, n do
+        local a, b, c, e = idx[i - 1], idx[i], idx[j], idx[j + 1]
+        local delta = d(a, c) + d(b, e) - d(a, b) - d(c, e)
+        if delta < -0.5 then
+          local cand = {}
+          for k = 1, i - 1 do cand[#cand + 1] = idx[k] end
+          for k = j, i, -1 do cand[#cand + 1] = idx[k] end
+          for k = j + 1, n do cand[#cand + 1] = idx[k] end
+          if isValid(asSeq(cand)) then idx, improved = cand, true end
+        end
+      end
+    end
+  end
+  return asSeq(idx)
+end
+
+-- refine = true: improved order (for the chosen bundle); false: nearest neighbour only (fast)
+local function evaluate(batch, pos, ctx, lvl, refine, home)
+  local nodes = {}
+  local instDone, workT, xp, gain, deferred = {}, 0, 0, 0, {}
+  local nPick, nTurn = 0, 0
+  for _, c in ipairs(batch) do
+    local q = c.q
+    local qx = S.xp(q, lvl, ctx)
+    -- turn-in in another zone: deferred until you pass by (counts only partly in this bundle's score)
+    local defer = home and q.F and q.F.z ~= home
+    if defer then
+      deferred[q.id] = true
+      xp = xp + qx * R.DEFER_CREDIT
+    else
+      xp = xp + qx
+      gain = gain + qx
+    end
+    c.nWork = 0
+    if c.state == "avail" then nodes[#nodes + 1] = { pt = q.P, c = c, r = 1 }; nPick = nPick + 1 end
+    if c.state ~= "ready" and (q.work > 0 or q.inst) then
+      if q.inst then
+        nodes[#nodes + 1] = { pt = q.O or q.P or q.F, c = c, r = 2 }
+        c.nWork = 1
+        if not instDone[q.inst] then
+          instDone[q.inst] = true
+          workT = workT + S.dungeonSeconds(q.inst)
+        end
+      else
+        local pts = (q.Os and #q.Os > 0) and q.Os or { q.O or q.P or q.F }
+        for _, pt in ipairs(pts) do nodes[#nodes + 1] = { pt = pt, c = c, r = 2 }; c.nWork = c.nWork + 1 end
+        workT = workT + q.work
+      end
+    end
+    if q.F and not deferred[q.id] then nodes[#nodes + 1] = { pt = q.F, c = c, r = 3 }; nTurn = nTurn + 1 end
+  end
+  local seq, tt, endp
+  if refine then
+    -- the chosen group: one route with the logical order per quest, then improved
+    seq = orderPrec(pos, nodes)
+    if #seq >= 3 then seq = improvePrec(pos, seq) end
+    tt, endp = seqTime(pos, seq)
+  else
+    -- quick estimate to compare candidate groups: pick-ups, objectives, turn-ins (nearest neighbour each)
+    local P1, P2, P3 = {}, {}, {}
+    for _, nd in ipairs(nodes) do
+      if nd.r == 1 then P1[#P1 + 1] = nd elseif nd.r == 2 then P2[#P2 + 1] = nd else P3[#P3 + 1] = nd end
+    end
+    local o1, t1, p1 = orderNN(pos, P1)
+    local o2, t2, p2 = orderNN(p1 or pos, P2)
+    local o3, t3, p3 = orderNN(p2 or p1 or pos, P3)
+    seq = {}
+    for _, o in ipairs({ o1, o2, o3 }) do for _, nd in ipairs(o) do seq[#seq + 1] = nd end end
+    tt, endp = t1 + t2 + t3, p3 or p2 or p1 or pos
+  end
+  local picks, works, turns = {}, {}, {}
+  for _, n in ipairs(seq) do
+    local item = { pt = n.pt, c = n.c }
+    if n.r == 1 then picks[#picks + 1] = item elseif n.r == 2 then works[#works + 1] = item else turns[#turns + 1] = item end
+  end
+  local fixed = PICKUP_SEC * nPick + TURNIN_SEC * nTurn
+  -- quest log slots along the route (pick-up +1, turn-in -1): must never go over the limit
+  local cnt, peak = R.logStart or 0, R.logStart or 0
+  for _, nd in ipairs(seq) do
+    if nd.r == 1 then cnt = cnt + 1 elseif nd.r == 3 then cnt = cnt - 1 end
+    if cnt > peak then peak = cnt end
+  end
+  return { time = tt + workT + fixed, peak = peak, logEnd = cnt, xp = xp, gain = gain, deferred = deferred, seq = seq,
+    picks = picks, works = works, turns = turns, endpos = endp or pos,
+    travel = tt, work = workT, fixed = fixed }
+end
+
+local function refsOf(c)
+  local q, r = c.q, {}
+  if c.state == "avail" and q.P then r[#r + 1] = q.P end
+  if c.state ~= "ready" and q.O then r[#r + 1] = q.O end
+  if q.F then r[#r + 1] = q.F end
+  return r
+end
+
+R.dist = pdist
+
+local function minDist(a, b)
+  local m = 1e9
+  for _, p in ipairs(a.refs) do
+    for _, r in ipairs(b.refs) do
+      local d = pdist(p, r)
+      if d < m then m = d end
+    end
+  end
+  return m
+end
+
+-- "home" zone of a candidate: where it is picked up, where the objectives are, or where it is turned in
+local function homeOf(c)
+  local q = c.q
+  if c.state == "avail" then return q.P and q.P.z end
+  if c.state == "ready" then return q.F and q.F.z end
+  return (q.O and q.O.z) or (q.P and q.P.z)
+end
+R.homeOf = homeOf
+
+local function joinable(seed, c, home)
+  if home and homeOf(c) ~= home then return false end
+  if c.q.inst or seed.q.inst then return false end        -- dungeons are done with their own dedicated bundle
+  local sq, cq = seed.q, c.q
+  -- a breadcrumb joins only the group around its turn-in: picked up on the way there, never as a detour
+  if c.state == "avail" and isBreadcrumb(cq) and not OFA.Followups[cq.id] then
+    for _, b in ipairs(seed.refs) do
+      if b.z == cq.F.z and pdist(b, cq.F) <= AREA_YD then return true end
+    end
+    return false
+  end
+  if minDist(seed, c) <= R_PICK then return true end
+  if cq.O and sq.O and pdist(cq.O, sq.O) <= R_OBJ then
+    if c.state ~= "avail" then return true end
+    for _, b in ipairs(seed.refs) do
+      if pdist(cq.P, b) <= R_EN_ROUTE then return true end
+    end
+  end
+  return false
+end
+
+-- class quests up to level 30 teach abilities (forms, totems, pets, stances, taming): worth more than their XP
+local TRAIN_LVL = 30
+local function weightOf(c, profile)
+  local q, w = c.q, 1
+  if c.state ~= "avail" then w = w * profile.activeBonus end
+  if OFA.Followups[q.id] then w = w * (1 + profile.chainBonus) end
+  if q.inst or q.chain then w = w * profile.dungeonWeight end
+  if q.classes then w = w * ((q.lvl or 0) <= TRAIN_LVL and profile.trainBonus or profile.classBonus) end
+  return w
+end
+
+local function buildBundle(seed, cands, pos, ctx, lvl, keepFrac)
+  local home = homeOf(seed)
+  local batch = { seed }
+  local cur = evaluate(batch, pos, ctx, lvl, false, home)
+  local pool = {}
+  for _, c in ipairs(cands) do
+    if c ~= seed and joinable(seed, c, home) then
+      pool[#pool + 1] = { c = c, d = minDist(seed, c) }
+    end
+  end
+  table.sort(pool, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.c.q.id < b.c.q.id
+  end)
+  for _, it in ipairs(pool) do
+    if #batch >= MAX_BUNDLE then break end
+    batch[#batch + 1] = it.c
+    local nxt = evaluate(batch, pos, ctx, lvl, false, home)
+    if nxt.peak > (R.logMax or 20) then
+      batch[#batch] = nil                          -- would overflow the quest log
+      nxt = nil
+    end
+    if nxt then
+    local dt, dxp = nxt.time - cur.time, nxt.xp - cur.xp
+    local base = cur.xp / math.max(cur.time, 10)
+    if it.c.state ~= "avail" or dt <= 20 or (dxp / math.max(dt, 1)) >= keepFrac * base then
+      cur = nxt
+    else
+      batch[#batch] = nil
+    end
+    end
+  end
+  return batch, cur, home
+end
+
+-- Dungeon bundle: all available/active quests of a dungeon, the dungeon and the turn-ins in a single trip
+local function dungeonBundles(cands, pos, ctx, lvl, profile)
+  local by = {}
+  for _, c in ipairs(cands) do
+    local id = c.q.inst
+    if id and not ctx.ignoredDungeons[id] then
+      by[id] = by[id] or {}
+      table.insert(by[id], c)
+    end
+  end
+  local out = {}
+  for id, list in pairs(by) do
+    local d = OFA.DungeonById[id]
+    local ok = d and lvl >= d.rec[1] - 1 and (#list >= (profile.dungeonMinQuests or 2) or list[1].state ~= "avail")
+    if ok then
+      local e = evaluate(list, pos, ctx, lvl, false, nil)
+      out[#out + 1] = { batch = list, e = e, score = (e.xp / math.max(e.time, 10)) * profile.dungeonWeight }
+    end
+  end
+  return out
+end
+
+---------------------------------------------------------------- level simulation
+local function gainXP(sim, amount)
+  sim.xp = sim.xp + amount
+  while true do
+    local need = sim.xpMax or OFA.XP.toNext[sim.lvl]
+    if not need or sim.xp < need then break end
+    sim.xp = sim.xp - need
+    sim.lvl = sim.lvl + 1
+    sim.xpMax = nil
+  end
+end
+
+local function objectiveSummary(q)
+  local names = {}
+  for _, o in ipairs(q.o or {}) do
+    if o.name and #names < 2 then names[#names + 1] = o.name end
+  end
+  return table.concat(names, ", ")
+end
+
+local function emit(steps, e, sim, bi)
+  local instSeen, seenObj = {}, {}
+  for _, n in ipairs(e.seq) do
+    local q = n.c.q
+    if n.r == 1 then
+      steps[#steps + 1] = { kind = "pickup", q = q.id, name = q.name, qlvl = q.lvl, who = q.s and q.s.n,
+        turn = q.f and q.f.n, z = q.P.z, x = q.P.x, y = q.P.y, lvl = sim.lvl, b = bi }
+    elseif n.r == 2 then
+      if q.inst then
+        if not instSeen[q.inst] then
+          instSeen[q.inst] = true
+          local ids = {}
+          for _, m in ipairs(e.seq) do
+            if m.r == 2 and m.c.q.inst == q.inst then ids[#ids + 1] = m.c.q.id end
+          end
+          local d = OFA.DungeonById[q.inst]
+          steps[#steps + 1] = { kind = "dungeon", inst = q.inst, name = d and d.name or q.inst, quests = ids,
+            z = q.O.z, x = q.O.x, y = q.O.y, lvl = sim.lvl, b = bi }
+        end
+      elseif not seenObj[q.id] then
+        seenObj[q.id] = true                       -- a single "complete" step per quest (first spot visited)
+        local pt = n.pt
+        steps[#steps + 1] = { kind = "objective", q = q.id, name = q.name, qlvl = q.lvl, what = objectiveSummary(q), turn = q.f and q.f.n,
+          z = pt.z, x = pt.x, y = pt.y, lvl = sim.lvl, b = bi, noCoords = (q.O == nil) or nil }
+      end
+    else
+      steps[#steps + 1] = { kind = "turnin", q = q.id, name = q.name, qlvl = q.lvl, who = q.f and q.f.n,
+        z = q.F.z, x = q.F.x, y = q.F.y, lvl = sim.lvl, b = bi }
+    end
+  end
+end
+
+
+-- ctx: level, xp, xpMax, pos, completed, active, zones, ignored, profile, raceBit, classBit,
+--      allowElite, xpOverride, stopLevel
+-- "near" zones: the chosen ones + those within 15 minutes of travel (chains do not take you too far)
+function R.NearZones(ctx)
+  local near = {}
+  for z in pairs(ctx.zones) do near[z] = true end
+  for z in pairs(OFA.Zones) do
+    if not near[z] then
+      for sel in pairs(ctx.zones) do
+        if zoneTravel(sel, z) <= 900 then near[z] = true; break end
+      end
+    end
+  end
+  return near
+end
+
+function R.Plan(ctx, maxSteps)
+  R.Prepare()
+  if ctx.level >= (OFA.MAX_LEVEL or 60) then
+    return { steps = {}, xp = 0, seconds = 0, startLevel = ctx.level, endLevel = ctx.level, bundles = 0, capped = true }
+  end
+  ctx.nearZones = R.NearZones(ctx)
+  maxSteps = maxSteps or 30
+  local profile = ctx.profile
+  local sim = {
+    lvl = ctx.level, xp = ctx.xp or 0, xpMax = ctx.xpMax,
+    completed = U.copy(ctx.completed), active = U.copy(ctx.active), pos = ctx.pos, relax = 0, rep = U.copy(ctx.rep or {}),
+    zone = (ctx.pos and OFA.Zones[ctx.pos.z] and not OFA.Zones[ctx.pos.z].hub) and ctx.pos.z or nil,
+  }
+  local steps, totalXP, totalT, bi = {}, 0, 0, 0
+  local totTravel, totWork, totFixed = 0, 0, 0
+  local startLvl = sim.lvl
+  -- quest log slots taken now (old quests and quests outside the database included) and the limit
+  sim.log = ctx.logUsed or U.count(ctx.active)
+  R.logMax = ctx.logMax or 20
+  R.logStart = sim.log
+
+  -- 1) turn-ins ALREADY COMPLETE near the player (e.g. the NPC in front of you): first step, they cost nothing
+  R.SetLevel(sim.lvl)
+  R.SetTraveller(ctx)
+  if sim.pos then
+    local imm = {}
+    for _, q in ipairs(R.all) do
+      local a = sim.active[q.id]
+      if a and a.complete and not ctx.ignored[q.id] and q.F and pdist(sim.pos, q.F) <= IMMEDIATE_YD then
+        imm[#imm + 1] = { q = q, state = "ready", refs = {} }
+      end
+    end
+    if #imm > 0 then
+      local e = evaluate(imm, sim.pos, ctx, sim.lvl, true)
+      bi = bi + 1
+      emit(steps, e, sim, bi)
+      totalXP, totalT = totalXP + e.xp, totalT + e.time
+      totTravel, totWork, totFixed = totTravel + e.travel, totWork + e.work, totFixed + e.fixed
+      sim.pos = e.endpos or sim.pos
+      for _, c in ipairs(imm) do
+        sim.completed[c.q.id] = true
+        sim.active[c.q.id] = nil
+        gainRep(sim, c.q)
+        sim.log = sim.log - 1
+      end
+      gainXP(sim, e.xp * (1 + R.MOB_XP_FACTOR))
+    end
+  end
+
+  while #steps < maxSteps and bi < 80 do
+    R.SetLevel(sim.lvl)
+    if ctx.stopLevel and sim.lvl >= ctx.stopLevel then break end
+    local cands = collect(ctx, sim)
+    if #cands == 0 then
+      if sim.relax == 0 then
+        sim.relax = 3          -- no quests in range: widen the level limit
+        cands = collect(ctx, sim)
+      end
+      if #cands == 0 then break end
+    end
+
+    local vals = {}
+    for _, c in ipairs(cands) do
+      c.refs = refsOf(c)
+      local e = evaluate({ c }, sim.pos, ctx, sim.lvl, false, homeOf(c))
+      c.val = e.xp / math.max(e.time, 10)
+      if c.state == "avail" then vals[#vals + 1] = c.val end
+    end
+    local thr = profile.skipFrac * U.median(vals)
+    local seeds = {}
+    for _, c in ipairs(cands) do
+      c.w = weightOf(c, profile)
+      c.score = c.val * c.w
+      c.ok = (c.state ~= "avail") or c.val >= thr
+      -- a breadcrumb does not start a group by itself: it rides along with the group around its turn-in.
+      -- Exception: one that unlocks quests (chain opener), otherwise what it opens would never become available.
+      local crumb = c.state == "avail" and isBreadcrumb(c.q) and not OFA.Followups[c.q.id]
+      if c.ok and not crumb then seeds[#seeds + 1] = c end
+    end
+    if #seeds == 0 then seeds = cands end
+    table.sort(seeds, function(a, b)
+      if a.score ~= b.score then return a.score > b.score end
+      return a.q.id < b.q.id
+    end)
+
+    -- "Finish where you are": besides the best seeds overall, the best seeds of the current zone are evaluated.
+    -- The route leaves the zone only if the bundle elsewhere clearly yields more (R.STAY) than what is left here.
+    local here = sim.zone
+    local tried, list = {}, {}
+    local nd = 0
+    for _, c in ipairs(seeds) do
+      if nd >= TOP_SEEDS then break end
+      if not c.q.inst then list[#list + 1] = c; tried[c] = true; nd = nd + 1 end
+    end
+    if here then
+      local n = 0
+      for _, c in ipairs(seeds) do
+        if n >= 6 then break end
+        if not tried[c] and not c.q.inst and homeOf(c) == here then list[#list + 1] = c; tried[c] = true; n = n + 1 end
+      end
+    end
+    -- richness: how much there is to do in each zone (going to a zone for 1-2 quests is not worth it)
+    local rich = {}
+    for _, c in ipairs(cands) do
+      local h = homeOf(c)
+      if h then rich[h] = (rich[h] or 0) + 1 end
+    end
+    local bestE, bestBatch, bestScore, bestHome, inE, inBatch, inScore
+    R.logStart = sim.log
+    for _, seed in ipairs(list) do
+      local batch, e, home = buildBundle(seed, cands, sim.pos, ctx, sim.lvl, profile.keepFrac)
+      if e.peak <= R.logMax then
+      local sc = (e.xp / math.max(e.time, 10)) * seed.w
+      if home and home ~= here and R.RICH then
+        local n = rich[home] or 0
+        local Z = OFA.Zones[home]
+        if not (Z and Z.hub) then sc = sc * math.min(R.RICH_MAX, R.RICH_BASE + R.RICH_STEP * n) end
+      end
+      if not bestScore or sc > bestScore then bestE, bestBatch, bestScore, bestHome = e, batch, sc, home end
+      if here and home == here and (not inScore or sc > inScore) then inE, inBatch, inScore = e, batch, sc end
+      end
+    end
+    if ctx.dungeons ~= false then
+      for _, db in ipairs(dungeonBundles(cands, sim.pos, ctx, sim.lvl, profile)) do
+        if db.e.peak <= R.logMax and (not bestScore or db.score > bestScore) then bestE, bestBatch, bestScore, bestHome = db.e, db.batch, db.score, false end
+      end
+    end
+    if inScore and bestScore and inScore >= R.STAY * bestScore then bestE, bestBatch, bestScore, bestHome = inE, inBatch, inScore, here end
+    if not bestBatch then
+      -- only quests not doable now are left (e.g. a dungeon with a single quest): widen the level limit and retry
+      if sim.relax == 0 then sim.relax = 3 else break end
+    else
+
+    bestE = evaluate(bestBatch, sim.pos, ctx, sim.lvl, true, bestHome or nil)      -- optimized order (2-opt) for the chosen bundle
+    bi = bi + 1
+    emit(steps, bestE, sim, bi)
+    totalXP = totalXP + bestE.xp
+    totalT = totalT + bestE.time
+    totTravel, totWork, totFixed = totTravel + bestE.travel, totWork + bestE.work, totFixed + bestE.fixed
+    sim.pos = bestE.endpos or sim.pos
+    do
+      local Z = sim.pos and OFA.Zones[sim.pos.z]
+      if Z and not Z.hub then sim.zone = sim.pos.z end
+    end
+    for _, c in ipairs(bestBatch) do
+      if bestE.deferred[c.q.id] then
+        sim.active[c.q.id] = { complete = true }        -- done, to turn in when you pass by
+      else
+        sim.completed[c.q.id] = true
+        sim.active[c.q.id] = nil
+        gainRep(sim, c.q)
+      end
+    end
+    totalXP = totalXP - bestE.xp + bestE.gain
+    sim.log = bestE.logEnd
+    gainXP(sim, bestE.gain * (1 + R.MOB_XP_FACTOR))
+    sim.relax = 0
+    end
+  end
+
+  return { steps = steps, xp = totalXP, seconds = totalT, startLevel = startLvl, endLevel = sim.lvl, endXP = sim.xp, bundles = bi,
+    travelSeconds = totTravel, workSeconds = totWork, fixedSeconds = totFixed }
+end
