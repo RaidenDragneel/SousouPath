@@ -37,7 +37,8 @@ end
 
 local function charInfo()
   local name = UnitName and UnitName("player") or "?"
-  local race, _, raceID = UnitRace("player")
+  local race = UnitRace("player")
+  local raceID = OFA.RaceID()
   local class = UnitClass("player")
   return name, race or "?", class or "?", UnitLevel("player") or 1, raceID or 0
 end

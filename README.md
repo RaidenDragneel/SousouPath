@@ -1,4 +1,4 @@
-# SousouPath v1.0.0 - leveling route for WoW: Forever
+# SousouPath v1.0.1 - leveling route for WoW: Forever
 
 Pick the zones you want to level in, from 1 to 60: SousouPath optimizes the route (XP/time) and recalculates it after
 every quest and every level. No modes: **class** quests and **dungeons** are part of the route by default, even

@@ -31,6 +31,19 @@ OFA.RaceFaction = { [1] = "A", [2] = "H", [3] = "A", [4] = "A", [5] = "H", [6] =
 OFA.PlayerFaction = nil
 
 -- race bits (Questie masks). New Forever races ("Skyborne") have their own bits: 2^32 Alliance, 2^33 Horde.
+-- Vanilla clients (WoW Forever 1.60.1) do NOT return a numeric race id from UnitRace; only the english
+-- token is reliable. Resolve the Blizzard race id (1-8) from that token, falling back to a numeric 3rd return.
+OFA.RaceToken = {
+  Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Undead = 5, Tauren = 6, Gnome = 7, Troll = 8,
+}
+function OFA.RaceID()
+  local _, token, num = UnitRace("player")
+  local id = token and OFA.RaceToken[token]
+  if id then return id end
+  if type(num) == "number" and num >= 1 and num <= 8 then return num end
+  return nil   -- unknown race (e.g. a new Forever race): callers fall back to all faction zones
+end
+
 function OFA.RaceBit(raceID, faction)
   if raceID and raceID >= 1 and raceID <= 8 then return 2 ^ (raceID - 1) end
   if faction == "H" then return 2 ^ 33 end

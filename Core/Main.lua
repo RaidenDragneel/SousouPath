@@ -92,7 +92,7 @@ function OFA.BuildContext()
   ctx.level = UnitLevel("player") or 1
   ctx.xp = UnitXP("player") or 0
   ctx.xpMax = UnitXPMax("player")
-  local _, _, raceID = UnitRace("player")
+  local raceID = OFA.RaceID()
   local _, _, classID = UnitClass("player")
   local faction = OFA.PlayerFaction or OFA.RaceFaction[raceID or 0] or "A"
   ctx.faction = faction
@@ -499,7 +499,7 @@ function OFA.ApplyDefaults()
     end
   end
   if not DB.zones then
-    local _, _, raceID = UnitRace("player")
+    local raceID = OFA.RaceID()
     DB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
   end
 end
@@ -518,7 +518,7 @@ local function init()
   OFA.Router.Prepare()
   -- character faction
   do
-    local _, _, raceID = UnitRace("player")
+    local raceID = OFA.RaceID()
     local grp = UnitFactionGroup and select(1, UnitFactionGroup("player"))
     OFA.PlayerFaction = (grp == "Horde" and "H") or (grp == "Alliance" and "A") or OFA.RaceFaction[raceID or 0] or "A"
   end
@@ -532,7 +532,7 @@ local function init()
     end
   end
   if not DB.zones then
-    local _, _, raceID = UnitRace("player")
+    local raceID = OFA.RaceID()
     DB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
   end
   buildZoneLookup()

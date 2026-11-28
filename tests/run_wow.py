@@ -78,6 +78,24 @@ W.Finish()
 assert(SousouPathDB.wizardDone == true, 'wizard not marked as done')
 assert(next(SousouPathDB.zones), 'zones not applied')
 """)
+run("race id on a vanilla client (no numeric id from UnitRace)", """
+local OFA = SousouPath
+local function cnt(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+local cases = { {1,'Human'}, {2,'Orc'}, {3,'Dwarf'}, {4,'NightElf'}, {5,'Scourge'}, {6,'Tauren'}, {7,'Gnome'}, {8,'Troll'} }
+for _, c in ipairs(cases) do
+  STATE.race, STATE.raceToken = c[1], nil
+  assert(OFA.RaceID() == c[1], 'race id for ' .. c[2] .. ': ' .. tostring(OFA.RaceID()))
+end
+-- a night elf at level 8: the curated path (13 zones), not every Alliance zone (33)
+STATE.race = 4
+local n = cnt(OFA.ZonePicker.Path(OFA.RaceID(), 'A', 8))
+assert(n > 5 and n < 20, 'night elf recommended path should be the curated one, got ' .. n .. ' zones')
+assert(OFA.RaceBit(OFA.RaceID(), 'A') == 2 ^ 3, 'night elf race bit')
+-- unknown token (new Forever race): falls back, no error
+STATE.raceToken = 'Skyborne'
+assert(OFA.RaceID() == nil, 'unknown race must be nil')
+STATE.raceToken, STATE.race = nil, 1
+""")
 run("wizard closed without applying", """
 SousouPathDB.wizardDone = nil
 SousouPath.Wizard.Open()

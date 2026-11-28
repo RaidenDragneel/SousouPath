@@ -627,7 +627,7 @@ local function buildZones(p)
   hint:SetJustifyH("LEFT")
   hint:SetText("Pick the zones of your path to 60: the route orders them by XP/hour, moving from one to the next as you level. Dungeon and class quests are always included. Zones are grouped by typical level.")
   local rec = button(side, "Use the recommended path", 180, 22, function()
-    local _, _, raceID = UnitRace("player")
+    local raceID = OFA.RaceID()
     SousouPathDB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
     p.banners.autoCollapse()
     OFA.Recompute()
@@ -920,7 +920,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.0  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v1.0.1  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win

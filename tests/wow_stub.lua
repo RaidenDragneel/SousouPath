@@ -65,7 +65,12 @@ function UnitName() return 'Matteo' end
 function UnitLevel() return STATE.level end
 function UnitXP() return STATE.xp end
 function UnitXPMax() return STATE.xpMax end
-function UnitRace() return STATE.raceName or "Human", STATE.raceName or "Human", STATE.race or 1 end
+-- like the real vanilla client (Forever 1.60.1): localized name and english token, NO numeric race id
+local RACE_TOKENS = { "Human", "Orc", "Dwarf", "NightElf", "Scourge", "Tauren", "Gnome", "Troll" }
+function UnitRace()
+  local tok = STATE.raceToken or RACE_TOKENS[STATE.race or 1] or "Human"
+  return STATE.raceName or tok, tok
+end
 function UnitClass() return "Warrior", "WARRIOR", 1 end
 function GetBuildInfo() return "1.60.1", "70959", "Jan 1 2026", 16001 end
 function GetPlayerFacing() return STATE.facing end
