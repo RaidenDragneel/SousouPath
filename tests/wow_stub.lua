@@ -25,6 +25,8 @@ local function newObj(kind)
   o.IsShown = function(self) return self.shown end
   o.SetText = function(self, t) self.text = t end
   o.GetText = function(self) return self.text end
+  o.SetHeight = function(self, h) self.height = h end
+  o.GetHeight = function(self) return self.height or 0 end
   o.GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end
   o.GetChecked = function() return true end
   frames[#frames + 1] = o
@@ -65,11 +67,14 @@ function UnitName() return 'Matteo' end
 function UnitLevel() return STATE.level end
 function UnitXP() return STATE.xp end
 function UnitXPMax() return STATE.xpMax end
--- like the real vanilla client (Forever 1.60.1): localized name and english token, NO numeric race id
+-- like the Forever client: localized name, english token, numeric id (Skyborne: "High Order Skyborne", "Skyborne", 95).
+-- STATE.noRaceId simulates a client without the numeric id.
 local RACE_TOKENS = { "Human", "Orc", "Dwarf", "NightElf", "Scourge", "Tauren", "Gnome", "Troll" }
 function UnitRace()
   local tok = STATE.raceToken or RACE_TOKENS[STATE.race or 1] or "Human"
-  return STATE.raceName or tok, tok
+  local id = (tok == "Skyborne") and 95 or (STATE.race or 1)
+  if STATE.noRaceId then return STATE.raceName or tok, tok end
+  return STATE.raceName or tok, tok, id
 end
 function UnitClass() return "Warrior", "WARRIOR", 1 end
 function GetBuildInfo() return "1.60.1", "70959", "Jan 1 2026", 16001 end

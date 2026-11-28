@@ -184,6 +184,8 @@ local function hexc(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2]
 -- draws a row: o = { icon, iconColor, text, color, size, sub, right, rightColor, box = nil|false|true,
 --                    count = "4/10", frac = 0.4, accent, bg, indent, q, state, target, close = qid|"detour", hl, h }
 -- The style (Skin) decides icon circle, checkbox side, counter pill / inline / right, current-row look, progress bar.
+local IN_PROGRESS_LINES = 4    -- "Your quests" lines in the box (the rest: "+N more")
+
 local function put(y, o)
   local r = row()
   local S = Sk.Get()
@@ -304,6 +306,8 @@ local function put(y, o)
     r.pfg:ClearAllPoints(); r.pfg:SetPoint("TOPLEFT", x, -h); r.pfg:SetSize(math.max(1, (W - x - 12) * o.frac), 2); r.pfg:Show()
     h = h + 7
   end
+  -- a row with an icon circle (20 px) is never shorter than the circle plus a gap: circles must not touch
+  if r.iconBg:IsShown() and not o.h and h < 24 then h = 24 end
   r.q, r.state, r.target, r.hl = o.q, o.state, o.target, o.hl ~= false
   r:SetHeight(h)
   r:ClearAllPoints()
@@ -350,6 +354,15 @@ end
 
 local DUNGEON_LINES = 5
 local VERB = { kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" }
+-- the game text sometimes already starts with a verb ("Find Aamelia Windfield"): then no verb is added
+local OWN_VERB = { Find = 1, Talk = 1, Speak = 1, Use = 1, Kill = 1, Slay = 1, Collect = 1, Gather = 1, Free = 1,
+  Rescue = 1, Defeat = 1, Destroy = 1, Investigate = 1, Locate = 1, Explore = 1, Escort = 1, Protect = 1,
+  Light = 1, Place = 1, Plant = 1, Read = 1, Search = 1, Visit = 1, Deliver = 1, Bring = 1, Listen = 1 }
+local function verbFor(ob)
+  local first = (ob.text or ""):match("^(%a+)")
+  if first and OWN_VERB[first] then return "" end
+  return (ob.buy and "Buy") or VERB[ob.t] or ""
+end
 local OBJ_ICON = { kill = "kill", item = "item", obj = "pin", trigger = "pin" }
 local OBJ_COLOR = { kill = Th.NPC, item = Th.ITEM, obj = Th.TEXT, trigger = Th.TEXT }
 
@@ -410,7 +423,7 @@ local function arrowGoalFor(it, ctx, pos)
     local spots = spotsOf(q, ctx)
     local first
     for _, ob in ipairs(objectives(q, ctx)) do if not ob.done then first = ob; break end end
-    local text = first and ((VERB[first.t] or "") .. " " .. first.text) or q.name
+    local text = first and ((verbFor(first) ~= "" and (verbFor(first) .. " ") or "") .. first.text) or q.name
     if #spots > 0 and q.oz then
       local sp, si = nearestSpot(spots, pos, q.oz)
       return { z = q.oz, x = sp[1], y = sp[2], text = text, spots = spots, spot = si }
@@ -516,8 +529,8 @@ function UI.Refresh()
           for k, ob in ipairs(obs) do
             local fin = done or ob.done
             local cc = OBJ_COLOR[ob.t] or Th.TEXT
-            local verb = ob.buy and "Buy" or (VERB[ob.t] or "")
-            local text = verb .. " " .. (fin and ob.text or (cc .. ob.text .. "|r"))
+            local verb = verbFor(ob)
+            local text = (verb ~= "" and (verb .. " ") or "") .. (fin and ob.text or (cc .. ob.text .. "|r"))
             local have, need = (ob.cnt or ""):match("^(%d+)/(%d+)$")
             local frac = have and tonumber(need) > 0 and (tonumber(have) / tonumber(need)) or nil
             local subt
@@ -561,7 +574,7 @@ function UI.Refresh()
                     local cc = OBJ_COLOR[ob.t] or Th.TEXT
                     local ic = (ob.t == "kill" and Th.npc) or (ob.t == "item" and Th.item) or Th.gold
                     y = put(y, { indent = 19, icon = OBJ_ICON[ob.t] or "pin", iconColor = fin and Th.green or ic, size = 11,
-                      text = (VERB[ob.t] or "") .. " " .. (fin and ob.text or (cc .. ob.text .. "|r")),
+                      text = (verbFor(ob) ~= "" and (verbFor(ob) .. " ") or "") .. (fin and ob.text or (cc .. ob.text .. "|r")),
                       count = (ob.cnt ~= "" and ob.cnt) or nil, frac = have and tonumber(need) > 0 and (tonumber(have) / tonumber(need)) or nil,
                       sub = (k == #obs and not fin) and q.name or nil, box = fin, q = q, state = "doing" })
                     shown = shown + 1
@@ -588,6 +601,49 @@ function UI.Refresh()
         OFA.Arrow.SetGoal(goal)
       end
 
+      -- your quests: what you already accepted and is not in the stop shown (so "and then?" is always answered)
+      if idx == 1 then
+        local shownQ = {}
+        -- a quest counts as shown only if the stop still has something to do for it (a ticked "Accept" does not)
+        for _, it in ipairs(stop.items) do
+          if it.q and not (it.kind == "pickup" and G.ItemDone(it, ctx)) then shownQ[it.q] = true end
+        end
+        local order = {}
+        for k, st in ipairs(plan.steps or {}) do if st.q and not order[st.q] then order[st.q] = k end end
+        local mine = {}
+        for id, a in pairs(ctx.active) do
+          local q = OFA.Data.quests[id]
+          if q and not shownQ[id] then mine[#mine + 1] = { q = q, ready = a.complete, k = order[id] or 9999 } end
+        end
+        table.sort(mine, function(a, b)
+          if a.k ~= b.k then return a.k < b.k end
+          return a.q.id < b.q.id
+        end)
+        if #mine > 0 then
+          y = sep(y)
+          y = put(y, { text = string.format("LATER ON THE ROUTE  (%d)", #mine), size = 10, color = Th.dim2, hl = false })
+          for i = 1, math.min(IN_PROGRESS_LINES, #mine) do
+            local m, q = mine[i], mine[i].q
+            if m.ready then
+              y = put(y, { icon = "turnin", iconColor = Th.green, size = 11, text = questName(q, ctx),
+                right = "turn in", rightColor = Th.green, q = q, state = "ready", target = q.F })
+            else
+              local todo
+              for _, ob in ipairs(objectives(q, ctx)) do
+                if not ob.done then todo = ob; break end
+              end
+              local what = todo and ((verbFor(todo) ~= "" and (verbFor(todo) .. " ") or "") .. todo.text) or nil
+              y = put(y, { icon = (todo and OBJ_ICON[todo.t]) or "pin", iconColor = Th.dim, size = 11, text = questName(q, ctx),
+                sub = what, right = (todo and todo.cnt ~= "" and todo.cnt) or nil, rightColor = Th.dim,
+                q = q, state = "doing", target = q.O or q.F })
+            end
+          end
+          if #mine > IN_PROGRESS_LINES then
+            y = put(y, { text = string.format("+%d more  \194\183  /sp for the list", #mine - IN_PROGRESS_LINES), size = 10, color = Th.dim2, hl = false })
+          end
+        end
+      end
+
       -- while you're here (optional, off by default: it competes with the step)
       if idx == 1 and SousouPathDB and SousouPathDB.nearby then
         local near = G.Nearby(ctx, pos)
@@ -600,7 +656,8 @@ function UI.Refresh()
               icon, text = "turnin", "Turn in " .. questName(q, ctx)
             else
               icon = OBJ_ICON[n.kind] or "pin"
-              text = (VERB[n.kind] or "") .. " " .. n.text .. ((n.have and n.need) and (" " .. n.have .. "/" .. n.need) or "")
+              local nv = verbFor({ t = n.kind, text = n.text })
+              text = (nv ~= "" and (nv .. " ") or "") .. n.text .. ((n.have and n.need) and (" " .. n.have .. "/" .. n.need) or "")
             end
             y = put(y, { icon = icon, iconColor = Th.dim, text = text, size = 11, color = Th.dim,
               right = string.format("%d yd", n.dist), close = q.id, q = q,
@@ -641,9 +698,16 @@ function UI.Refresh()
       est = true
     end
     local parts = {}
-    if rate and rate > 0 and not plan.capped then
+    if OFA.Route and OFA.Route.building then
+      parts[#parts + 1] = "Recalculating your route..."
+    elseif rate and rate > 0 and not plan.capped then
       parts[#parts + 1] = (est and "~" or "") .. compact(rate) .. " XP/h"
-      if ctx.xpMax and ctx.xp then parts[#parts + 1] = hm((ctx.xpMax - ctx.xp) / rate * 3600) .. " to lvl " .. (ctx.level + 1) end
+      if ctx.xpMax and ctx.xp then
+        -- time to the next level from the route itself (when the level-up turn-in comes), else from the pace
+        local need = ctx.xpMax - ctx.xp
+        local secs = OFA.Router.TimeToXP(plan, need) or (need / rate * 3600)
+        parts[#parts + 1] = hm(secs) .. " to lvl " .. (ctx.level + 1)
+      end
     end
     local frac = (ctx.xpMax and ctx.xpMax > 0) and math.min(1, (ctx.xp or 0) / ctx.xpMax) or 0
     local B = S.bar
@@ -971,6 +1035,16 @@ function UI.OldQuests(ctx, plan)
 end
 
 -- for tests: texts of the visible rows
+-- test helper: heights of the visible rows that show an icon circle
+function UI.CircleRowHeights()
+  local out = {}
+  for i = 1, used do
+    local r = rows[i]
+    if r and r.shown ~= false and r.iconBg:IsShown() then out[#out + 1] = r:GetHeight() end
+  end
+  return out
+end
+
 function UI.VisibleText()
   local out = {}
   for i = 1, used do

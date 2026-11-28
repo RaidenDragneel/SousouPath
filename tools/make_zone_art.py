@@ -694,6 +694,20 @@ def scene(area, rnd):
         hive(d, 0.75 * SW, g(0.8), 30 * S, "#5a3e20")
         hills(im, rnd, 0.86, 0.05, "#c89a52")
         motes(im, rnd, "#fff0b0", 16)
+    elif area == 16593:   # Zephras Isle (Skyborne): floating islands above the clouds, wind motes
+        sky(im, "#3a5a8e", "#cfe6f0")
+        glow_disc(im, 0.78, 0.25, 10, "#fff4d6", glow=4.0, alpha=230)
+        d = ImageDraw.Draw(im)
+        for cx, cy, w, h, top in ((0.28, 0.48, 0.30, 0.20, "#4f8a5a"), (0.70, 0.60, 0.20, 0.14, "#5a9a62"),
+                                  (0.52, 0.30, 0.10, 0.07, "#6aa870")):
+            x0, x1, y = (cx - w / 2) * SW, (cx + w / 2) * SW, cy * SH
+            d.polygon([(x0, y), (x1, y), (cx * SW + w * SW * 0.12, y + h * SH), (cx * SW - w * SW * 0.08, y + h * SH * 0.8)],
+                      fill=hexc("#5a4a5e"))
+            d.rectangle([x0, y - 3 * S, x1, y + 2 * S], fill=hexc(top))
+        tower(d, 0.30 * SW, g(0.48), 30 * S, "#e8e2f0", "#7a6ab0", "#ffe08a")
+        d.line([(0.33 * SW, g(0.5)), (0.33 * SW, g(0.66))], fill=hexc("#dff4ff", 200), width=2 * S)
+        fog(im, 0.72, 1.0, "#f4f8ff", alpha=200)
+        motes(im, rnd, "#ffffff", 22, maxy=0.7)
     elif area == 493:   # Moonglade: moonwell, night
         sky(im, "#0e1630", "#3a4e80")
         stars(im, rnd, 70)

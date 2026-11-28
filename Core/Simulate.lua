@@ -1,6 +1,7 @@
 local ADDON, OFA = ...
--- Route preview: follows the route from the current state to the level cap, plan after plan, as a player would
--- (picks up, completes, turns in, stays where the plan ends). Used by the wizard summary.
+-- Route builder: follows the route from the current state to the level cap, plan after plan, as a player would
+-- (picks up, completes, turns in, stays where the plan ends). It records every step: that list IS the route the
+-- player follows in game (Core/Route.lua). Also gives the wizard summary.
 -- It runs one plan per call to Sim.Advance, so the game never freezes (the wizard calls it once per frame).
 local Sim = {}
 OFA.Sim = Sim
@@ -24,6 +25,7 @@ function Sim.New(ctx)
   return {
     ctx = c, startLevel = ctx.level, seconds = 0, quests = 0, dungeons = 0, plans = 0,
     zoneSteps = {}, zoneLv = {}, zoneFirst = {}, order = 0, firstStops = nil, done = false, sameLevel = 0,
+    steps = {}, bOff = 0, chosen = copySet(ctx.zones),
   }
 end
 
@@ -63,7 +65,13 @@ function Sim.Advance(st)
       if #st.firstStops < 3 then st.firstStops[#st.firstStops + 1] = s.title end
     end
   end
+  local maxB = 0
   for _, s in ipairs(plan.steps) do
+    -- compact record: { kind, q, z, x, y, lvl, bundle, t (seconds from the route start), xp, inst, quests }
+    local r2 = function(v) return v and math.floor(v * 100 + 0.5) / 100 end
+    st.steps[#st.steps + 1] = { s.kind, s.q, s.z, r2(s.x), r2(s.y), s.lvl, st.bOff + (s.b or 0),
+      math.floor(st.seconds + (s.t or 0) + 0.5), s.xp and math.floor(s.xp + 0.5), s.inst, s.quests }
+    if (s.b or 0) > maxB then maxB = s.b end
     track(st, s)
     if s.kind == "pickup" then ctx.active[s.q] = ctx.active[s.q] or { complete = false }
     elseif s.kind == "objective" then ctx.active[s.q] = { complete = true }
@@ -78,6 +86,7 @@ function Sim.Advance(st)
       if q then local w = { rep = ctx.rep }; OFA.Router.GainRep(w, q); ctx.rep = w.rep end
     end
   end
+  st.bOff = st.bOff + maxB
   local last = plan.steps[#plan.steps]
   ctx.pos = { z = last.z, x = last.x, y = last.y }
   st.seconds = st.seconds + (plan.seconds or 0)

@@ -34,14 +34,16 @@ OFA.PlayerFaction = nil
 -- Vanilla clients (WoW Forever 1.60.1) do NOT return a numeric race id from UnitRace; only the english
 -- token is reliable. Resolve the Blizzard race id (1-8) from that token, falling back to a numeric 3rd return.
 OFA.RaceToken = {
+  Skyborne = 95,
   Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Undead = 5, Tauren = 6, Gnome = 7, Troll = 8,
 }
 function OFA.RaceID()
+  if not UnitRace then return OFA.simRace end      -- offline simulations (tests)
   local _, token, num = UnitRace("player")
   local id = token and OFA.RaceToken[token]
   if id then return id end
-  if type(num) == "number" and num >= 1 and num <= 8 then return num end
-  return nil   -- unknown race (e.g. a new Forever race): callers fall back to all faction zones
+  if type(num) == "number" and num >= 1 then return num end   -- e.g. 95 = Skyborne (Forever)
+  return nil
 end
 
 function OFA.RaceBit(raceID, faction)
@@ -55,7 +57,8 @@ function OFA.ZoneList(faction)
   faction = faction or OFA.PlayerFaction
   local list = {}
   for area, Z in pairs(OFA.Zones) do
-    if not Z.hub and (not faction or Z.faction == "B" or Z.faction == faction) then
+    if not Z.hub and (not faction or Z.faction == "B" or Z.faction == faction)
+       and (not Z.race or Z.race == OFA.RaceID()) then
       list[#list + 1] = { area = area, name = Z.name, min = Z.min, max = Z.max, faction = Z.faction }
     end
   end

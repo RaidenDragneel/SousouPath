@@ -4,6 +4,8 @@ local G = { snap = nil, browse = 0, dismissed = {} }
 OFA.Guide = G
 
 local SAME_PLACE_YD = 300
+local MAX_DONE = 2          -- ticks kept in the box: only the last ones, as feedback (the rest just clutters)
+G.doneSeq = 0
 local NEAR_OBJ_YD, NEAR_TURNIN_YD, MAX_NEAR = 200, 150, 3
 
 ---------------------------------------------------------------- state of a stop's items
@@ -56,12 +58,26 @@ function G.Update(ctx, plan)
     local kept = {}
     for _, it in ipairs(snap.items) do
       local done = G.ItemDone(it, ctx)
+      if done and not it.doneAt then G.doneSeq = G.doneSeq + 1; it.doneAt = G.doneSeq end
       if done or inPlan[key(it)] then
         kept[#kept + 1] = it
         if not done then pending = true end
       else
         snap.keys[key(it)] = nil
       end
+    end
+    -- only the most recent ticks stay; older done items leave the box (their key stays, so they never come back)
+    local doneList = {}
+    for _, it in ipairs(kept) do if it.doneAt then doneList[#doneList + 1] = it end end
+    if #doneList > MAX_DONE then
+      table.sort(doneList, function(a, b) return a.doneAt > b.doneAt end)
+      local keep = {}
+      for i = 1, MAX_DONE do keep[doneList[i]] = true end
+      local trimmed = {}
+      for _, it in ipairs(kept) do
+        if not it.doneAt or keep[it] then trimmed[#trimmed + 1] = it end
+      end
+      kept = trimmed
     end
     snap.items = kept
   end

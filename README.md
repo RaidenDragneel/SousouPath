@@ -1,7 +1,7 @@
-# SousouPath v1.0.4 - leveling route for WoW: Forever
+# SousouPath v1.0.5 - leveling route for WoW: Forever
 
-Pick the zones you want to level in, from 1 to 60: SousouPath optimizes the route (XP/time) and recalculates it after
-every quest and every level. No modes: **class** quests and **dungeons** are part of the route by default, even
+Pick the zones you want to level in, from 1 to 60: SousouPath builds the best route (XP/time) **once**, saves it, and
+you follow it like a written guide. No modes: **class** quests and **dungeons** are part of the route by default, even
 outside the chosen zones, because they give a lot of XP.
 
 ## Installation
@@ -17,9 +17,17 @@ selected = gold border and tick) in an **accordion** by the zone's typical level
 20-30, 30-45, 45-60. `Use the recommended path` preselects a 1-60 path for your race. Nothing is saved until you
 press *Finish*. `/sp wizard` runs it again. The wizard starts on the first login of **every character**: zones, ignored quests and route
 choices are saved per character; box style, pins and positions are shared by the account. Zones whose whole level range
-is below your level are not offered (a level 57 sees only the zones still useful).
+is below your level are not offered (a level 57 sees only the zones still useful). If you pick another race's starting zone (e.g. Teldrassil
+for a Skyborne) the wizard warns you: the trip is long and some quests there are for that race only; you can keep it.
 
 ## How the route works
+- **Built once, then followed**: the route 1 -> 60 is built when you choose your zones (the wizard spinner) and saved
+  per character. In game a step ticks when the game confirms it, also if you do it out of order; the route does not
+  change after every quest. It is rebuilt only when: you change zones or route options, you skip a stop, the next
+  quest is not offered to you, your level is 3+ levels away from what the route expected, or you press
+  **Recalculate route** (window) / `/sp replan`. Quests unlocked by reputation and dungeon chains are already in it.
+- **Clear the area before leaving**: quests offered where you stand are picked up at once, and the quests near you
+  are done before a far trip when they yield almost as much (no walking away and coming back).
 - **Hubs**: at a place with many quests it picks them **all up together**, then does the objectives in the
   surrounding areas in an optimized loop (nearest neighbour + 2-opt), then the turn-ins.
 - **Class quests**: high priority (also in cities or in zones near the chosen ones); those up to level 30 teach
@@ -86,7 +94,7 @@ reputation). Minimap button: click = hide/show box and arrow; **Shift + right-cl
 in Options > AddOns > SousouPath.
 
 ## Commands
-`/sp` (window) `show|hide` (box) `plan` `skip` `unskip` `zone <names>` `zones` `dungeons [on|off]` `elite`
+`/sp` (window) `show|hide` (box) `plan` `replan` `skip` `unskip` `zone <names>` `zones` `dungeons [on|off]` `elite`
 `dungeon [ignore]` `pins on|off|map|minimap|debug` `minimap on|off` `lock` `arrow reset` `style A|B|C` `menu` `wizard` `where`
 `debug` `reset`
 

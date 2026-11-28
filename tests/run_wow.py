@@ -109,6 +109,29 @@ STATE.raceToken = nil; STATE.race = 1
 assert(not inList(16593), 'Zephras Isle must not be offered to a human')
 STATE.raceToken, STATE.race = nil, 1
 """)
+run("wizard: warning for another race's starting zone", """
+local W = SousouPath.Wizard
+STATE.race, STATE.raceToken = nil, 'Skyborne'
+SousouPathDB.wizardDone = nil
+W.Open(); W.Go(2)
+local ch = W.Choice()
+ch.zones = { [16593] = true, [40] = true }
+W.RefreshZones()
+local t = SousouPathWizard and select(2, pcall(function() return nil end))
+local found = false
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' and fr.text:find('Teldrassil is the Night Elf starting zone') then found = true end end
+assert(not found, 'no warning without a foreign start zone')
+ch.zones[141] = true
+W.RefreshZones()
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' and fr.text:find('Teldrassil is the Night Elf starting zone') then found = true end end
+assert(found, 'warning for Teldrassil picked by a Skyborne')
+local own = SousouPath.ZonePicker.ForeignStarts({ [16593] = true }, 95)
+assert(#own == 0, 'Zephras Isle is the Skyborne own start')
+local dw = SousouPath.ZonePicker.ForeignStarts({ [1] = true }, 7)
+assert(#dw == 0, 'Dun Morogh is a Gnome start too')
+W.Finish()
+STATE.race, STATE.raceToken = 1, nil
+""")
 run("wizard closed without applying", """
 SousouPathDB.wizardDone = nil
 SousouPath.Wizard.Open()
@@ -202,10 +225,17 @@ assert(SousouPathFrame.title.text:find('Elwynn Forest'), 'zone title: ' .. tostr
 STATE.log = {{questID=7,title='K',isHeader=false,done=false}}
 STATE.objectives = {[7] = {{text='Kobold Vermin slain: 3/10', type='monster', finished=false, numFulfilled=3, numRequired=10}}}
 FIRE('QUEST_ACCEPTED')
+-- the accepted quest and its counter are visible right away, on the stop shown (no browsing)
+local t0 = txt():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t0:find('3/10'), 'accepted quest with its counter must be visible without browsing: ' .. t0)
+print('   box with an accepted quest: ' .. (t0:find('LATER ON THE ROUTE') and 'Later on the route section' or 'quest in the current stop'))
+-- icon circles (20 px) never touch: every row with a circle is at least 24 px tall
+for _, h in ipairs(SousouPath.UI.CircleRowHeights()) do assert(h >= 24, 'row with an icon circle too short: ' .. h) end
+assert(#SousouPath.UI.CircleRowHeights() > 0, 'expected rows with icon circles in style A')
 -- one NPC or one area per stop: browse until the objective stop
 local t2 = txt()
 for i = 1, 30 do
-  if t2:find('3/10') then break end
+  if t2:find('Kill') and t2:find('3/10') then break end
   SousouPath.Guide.Browse(1); SousouPath.UI.Refresh(); t2 = txt()
 end
 local plain = t2:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
@@ -245,7 +275,9 @@ SlashCmdList.SOUSOUPATH('skip'); SlashCmdList.SOUSOUPATH('unskip')
 -- arrow: tick in and out of the zone, click for the next spot
 for _, fr in ipairs(frames) do if fr == SousouPathArrow then fr.scripts.OnUpdate(fr, 0.1); fr.scripts.OnClick(fr) end end
 STATE.mapID = 1436; SousouPathArrow.scripts.OnUpdate(SousouPathArrow, 0.1); STATE.mapID = 1429
--- time passing and XP: real pace
+-- time passing and XP: real pace (once the route is built: while it is being rebuilt the box says so)
+assert(not SousouPath.Route.building or SousouPathFrame.info.text:find('Recalculating'), 'a running rebuild must be shown')
+SousouPath.Route.Finish(); SousouPath.Recompute()
 STATE.xp = 100; FIRE('PLAYER_XP_UPDATE'); NOW = NOW + 400; STATE.xp = 600; FIRE('PLAYER_XP_UPDATE')
 SousouPathFrame.scripts.OnUpdate(SousouPathFrame, 1.1)
 assert(SousouPathFrame.info.text:find('XP/h'), 'expected XP/h pace: ' .. tostring(SousouPathFrame.info.text))
@@ -496,6 +528,93 @@ assert(t == '[9]', 'the real level from the log must win: ' .. t)
 STATE.log = {}
 STATE.completed = {[783] = true, [7] = true}
 FIRE('QUEST_TURNED_IN')
+""")
+run("fixed route: built once, followed, rebuilt only when needed", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 1; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42; STATE.race = 1
+STATE.completed = {}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+SousouPathDB.zones = OFA.ZonePicker.Path(1, 'A', 1)
+SousouPathCharDB.route = nil; Rt.building = nil; Rt.rebuiltAt = nil; OFA.sessionSkip = {}
+OFA.Guide.snap = nil
+OFA.Recompute()
+assert(Rt.building, 'no route: a build must start')
+Rt.Finish(); OFA.Recompute()
+local route = Rt.Get()
+assert(route and #route.steps > 1000 and route.toLevel == 60, 'a whole 1-60 route: ' .. tostring(route and #route.steps) .. ' steps, to ' .. tostring(route and route.toLevel))
+assert(OFA.plan.fromRoute, 'the box must follow the saved route')
+print('   route: ' .. #route.steps .. ' steps, ~' .. math.floor(route.hours) .. ' h')
+local s1 = OFA.plan.steps[1]
+assert(s1 and s1.kind == 'pickup', 'first step: pick up')
+-- follow it: accept the first quest -> it ticks, the route stays the same table, no rebuild
+STATE.log = {{questID = s1.q, title = 'x', isHeader = false, done = false}}
+FIRE('QUEST_ACCEPTED'); OFA.Recompute()
+assert(Rt.Get() == route and not Rt.building, 'following the route must not rebuild it')
+assert(OFA.plan.steps[1].q ~= s1.q or OFA.plan.steps[1].kind ~= 'pickup', 'the accepted quest is no longer the next step')
+-- out of order: a quest of the route done elsewhere just ticks
+local later
+for i = 40, #route.steps do local r = route.steps[i]; if r[1] == 'turnin' then later = r[2]; break end end
+STATE.completed = {[later] = true}
+OFA.Recompute()
+assert(Rt.Get() == route and not Rt.building, 'a step done out of order must not rebuild')
+for _, st in ipairs(OFA.plan.steps) do assert(st.q ~= later, 'a completed quest is still in the view') end
+-- time to the next level from the route
+assert(#OFA.plan.events > 0 and OFA.Router.TimeToXP(OFA.plan, 1) ~= nil, 'time to level from the route')
+-- /reload: only the saved variables stay -> same route, no rebuild
+Rt.building = nil
+OFA.Recompute()
+assert(Rt.Get() == route and not Rt.building, 'after reload the saved route is used')
+-- zones changed -> rebuild
+SlashCmdList.SOUSOUPATH('zone add loch modan')
+assert(Rt.building, 'changing zones must rebuild the route')
+Rt.Finish(); OFA.Recompute()
+local route2 = Rt.Get()
+assert(route2 ~= route and route2.sig == Rt.Signature(), 'new route for the new zones')
+-- skip -> rebuild
+SlashCmdList.SOUSOUPATH('skip')
+assert(Rt.building, 'a skipped stop must rebuild the route')
+Rt.Finish(); OFA.sessionSkip = {}; OFA.Recompute(); Rt.Finish(); OFA.Recompute()
+-- far ahead of the route (leveled faster) -> rebuild, once per level
+local exp = OFA.plan.steps[1].lvl
+STATE.level = exp + 4
+OFA.Recompute()
+assert(Rt.building, 'far ahead of the route: rebuild')
+Rt.Finish(); OFA.Recompute()
+assert(not Rt.building, 'no rebuild loop after the rebuild')
+-- /sp replan
+SlashCmdList.SOUSOUPATH('replan')
+assert(Rt.building, '/sp replan must rebuild')
+Rt.Finish(); OFA.Recompute()
+-- the Recalculate button in the window
+SousouPath.Window.Toggle('route'); SousouPath.Window.Refresh()
+local btn
+for _, fr in ipairs(frames) do if fr.label and fr.label.text == 'Recalculate route' then btn = fr end end
+assert(btn, 'Recalculate button missing')
+btn.scripts.OnClick(btn)
+assert(Rt.building, 'the Recalculate button must rebuild')
+Rt.Finish()
+STATE.level = 3; STATE.completed = {[783] = true}; STATE.log = {}
+SousouPathCharDB.route = nil; Rt.building = nil; Rt.rebuiltAt = nil
+OFA.Recompute(); Rt.Finish(); OFA.Recompute()
+""")
+run("wizard: the summary route is the route you follow", """
+local OFA, Rt, W = SousouPath, SousouPath.Route, SousouPath.Wizard
+STATE.level = 1; STATE.completed = {}; STATE.log = {}
+SousouPathDB.wizardDone = nil
+SousouPathCharDB.route = nil; Rt.building = nil
+W.Open()
+for i = 1, 4 do W.Go(i) end
+for i = 1, 400 do TICK(0.05); if W.LastSummary() then break end end
+assert(W.LastSummary(), 'wizard summary not ready')
+W.Finish()
+local r = Rt.Get()
+assert(r and #r.steps > 1000, 'the wizard route was not saved')
+assert(r.sig == Rt.Signature(), 'saved route must match the choices')
+assert(not Rt.building, 'no extra build after the wizard')
+assert(OFA.plan.fromRoute, 'the box follows the wizard route')
+STATE.level = 3; STATE.completed = {[783] = true}
+SousouPathCharDB.route = nil; Rt.building = nil; Rt.rebuiltAt = nil
+OFA.Recompute(); Rt.Finish(); OFA.Recompute()
 """)
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))

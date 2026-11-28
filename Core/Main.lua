@@ -177,7 +177,11 @@ function OFA.Recompute()
   if not SousouPathDB then return end
   local ctx = OFA.BuildContext()
   local t0 = debugprofilestop and debugprofilestop() or 0
-  local ok, plan = pcall(OFA.ZonePicker.PlanAuto, ctx, 30, SousouPathDB.autoZones ~= false)
+  -- the saved route (rebuilt in the background only when needed); a live plan only while there is no route yet
+  local okR, building = pcall(OFA.Route.Check, ctx)
+  if not okR then OFA.lastError = building end
+  local ok, plan = pcall(OFA.Route.View, ctx)
+  if ok and not plan then ok, plan = pcall(OFA.ZonePicker.PlanAuto, ctx, 30, SousouPathDB.autoZones ~= false) end
   if not ok then
     OFA.lastError = plan
     if not errorShown then errorShown = true; say("planner error: " .. tostring(plan)) end
@@ -454,7 +458,10 @@ handlers.arrow = function(arg)
 end
 handlers.show = function() OFA.UI.Show() end
 handlers.hide = function() OFA.UI.Hide() end
-handlers.replan = function() OFA.Recompute() end
+handlers.replan = function()
+  OFA.Route.Rebuild("asked by you")
+  say("recalculating your route...")
+end
 
 handlers.reset = function()
   SousouPathDB = nil

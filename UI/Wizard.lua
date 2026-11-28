@@ -91,8 +91,16 @@ function W.RefreshZones()
     for _ in pairs(choice.zones) do n = n + 1 end
     local lvl = select(4, charInfo())
     local hidden = (ui.banners and ui.banners.hidden or 0)
-    ui.zhint:SetText(string.format("Pick ALL the zones of your path to 60 (not just those for your level): the route orders them by XP/hour. Zones selected: %d%s",
-      n, hidden > 0 and string.format("  |  %d zones below level %d hidden", hidden, lvl) or ""))
+    local text = string.format("Pick ALL the zones of your path to 60 (not just those for your level): the route orders them by XP/hour. Zones selected: %d%s",
+      n, hidden > 0 and string.format("  |  %d zones below level %d hidden", hidden, lvl) or "")
+    local foreign = OFA.ZonePicker.ForeignStarts(choice.zones, OFA.RaceID())
+    if #foreign > 0 then
+      -- two lines at most (the banners start right below): the warning replaces the general hint
+      local f = foreign[1]
+      text = string.format("|cffff9a4d%s is the %s starting zone%s: a long trip for you, some quests are for them only.|r Selected: %d",
+        f.name, f.race, #foreign > 1 and string.format(" (+%d)", #foreign - 1) or "", n)
+    end
+    ui.zhint:SetText(text)
   end
 end
 
@@ -201,6 +209,7 @@ local function buildSummary(p)
     ui.loadBar:Place(ui.load, "TOPLEFT", (PW - 320) / 2, -204, 320 * frac, 6)
     if ui.sim.done and ui.simT >= MIN_SPIN then
       W.ShowResult(sm)
+      ui.lastSim = ui.sim                -- this simulation becomes your route when you press Finish
       ui.sim = nil
     end
   end)
@@ -285,6 +294,15 @@ local function apply()
   DB.wizardDone = true
   applied = true
   frame:Hide()
+  -- the route shown in the summary is the one you follow; built with these same choices, so it is saved as is.
+  -- If the summary was not reached (Skip), it is built in the background.
+  local st = ui.lastSim
+  ui.lastSim = nil
+  if st and st.done and OFA.Route then
+    OFA.Route.Store(st, OFA.Route.Signature(DB))
+  elseif OFA.Route then
+    OFA.Route.Clear()
+  end
   if OFA.UI then
     if DB.shown then OFA.UI.Show() else OFA.UI.Hide() end
   end
@@ -297,7 +315,7 @@ function W.LastSummary() return ui.lastSummary end
 
 function W.Go(n)
   step = math.max(1, math.min(NSTEPS, n))
-  if step ~= NSTEPS then ui.sim = nil end
+  if step ~= NSTEPS then ui.sim = nil; ui.lastSim = nil end
   for i, p in ipairs(panels) do
     if i == step then p:Show() else p:Hide() end
   end

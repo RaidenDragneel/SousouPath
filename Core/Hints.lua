@@ -88,4 +88,4 @@ function H.Lines(q, state, ctx)
 end
 
 -- travel modes between zones (for the journey line in the box)
-H.MODE = { walk = "on foot", boat = "boat", zeppelin = "zeppelin", tram = "tram" }
+H.MODE = { walk = "on foot", boat = "boat", zeppelin = "zeppelin", tram = "tram", skycutter = "skycutter" }

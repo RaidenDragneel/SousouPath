@@ -507,6 +507,12 @@ local function buildRoute(p)
   end
   p.doneLine = text(side, 10, 4, -296, 184, "LEFT", { 0.6, 0.6, 0.6 })
   p.doneLine:SetText("Shift on a quest: where to go")
+  -- the route is fixed once built: this rebuilds it from where you are now
+  p.recalc = button(side, "Recalculate route", 182, 22, function()
+    OFA.Route.Rebuild("asked by you")
+    OFA.Recompute()
+  end)
+  p.recalc:SetPoint("TOPLEFT", 0, -318)
 
   -- the two views are separate frames inside the content
   p.v1 = CreateFrame("Frame", nil, p.content)
@@ -541,10 +547,21 @@ local function refreshRoute(p)
     renderTable(p.v2, { { head = true, text = OFA.L.capped } }, ctx, fillRow)
     return
   end
-  p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.endLevel))
-  p.sum[2]:SetText(string.format("~%d min estimated", math.floor(plan.seconds / 60 + 0.5)))
-  if ctx.autoZone and OFA.Zones[ctx.autoZone] then
-    p.sum[3]:SetText(GOLDHEX .. "+ zone: " .. OFA.Zones[ctx.autoZone].name .. OFF)
+  if OFA.Route.building then
+    p.sum[1]:SetText(GOLDHEX .. "Recalculating your route..." .. OFF)
+    p.sum[2]:SetText("")
+  elseif plan.fromRoute then
+    p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.routeTo or plan.endLevel))
+    local h = (plan.routeLeft or 0) / 3600
+    p.sum[2]:SetText(h >= 1 and string.format("~%d h to go", math.floor(h + 0.5)) or string.format("~%d min to go", math.floor(h * 60 + 0.5)))
+  else
+    p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.endLevel))
+    p.sum[2]:SetText(string.format("~%d min estimated", math.floor(plan.seconds / 60 + 0.5)))
+  end
+  local addedNames = {}
+  for _, z in ipairs(plan.added or {}) do if OFA.Zones[z] and #addedNames < 2 then addedNames[#addedNames + 1] = OFA.Zones[z].name end end
+  if #addedNames > 0 then
+    p.sum[3]:SetText(GOLDHEX .. "+ " .. table.concat(addedNames, ", ") .. ((#plan.added > 2) and string.format(" +%d", #plan.added - 2) or "") .. OFF)
   else
     p.sum[3]:SetText(ctx.unknown and ctx.unknown > 0 and (DIMHEX .. ctx.unknown .. " log quests not in DB" .. OFF) or "")
   end
@@ -920,7 +937,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.4  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v1.0.5  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win

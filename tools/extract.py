@@ -29,7 +29,7 @@ KEEP_NEG_SORTS = {-61, -81, -82, -141, -161, -162, -261, -262, -263, -676}
 
 # zones: area (AreaTable), ui (Classic Era uiMapID, confirmed by MiyaLevel data), levels, faction A/H/B.
 # Levels are MiyaLevel's indicative ones. yd (width in yards) is NOT here: it is read from the game.
-KALIMDOR = {141, 14, 215, 148, 17, 406, 331, 400, 405, 15, 357, 440, 16, 361, 490, 618, 1377, 1657, 1637, 1638, 493}
+KALIMDOR = {16593, 141, 14, 215, 148, 17, 406, 331, 400, 405, 15, 357, 440, 16, 361, 490, 618, 1377, 1657, 1637, 1638, 493}
 Z = lambda area, key, name, ui, lo, hi, fac, **kw: dict(area=area, key=key, name=name, ui=ui, min=lo, max=hi, faction=fac,
                                                          cont="K" if area in KALIMDOR else "E", **kw)
 ZONES = [
@@ -71,6 +71,8 @@ ZONES = [
     Z(618, "Winterspring", "Winterspring", 1452, 55, 60, "B"),
     Z(139, "EPL", "Eastern Plaguelands", 1423, 55, 60, "B"),
     Z(1377, "Silithus", "Silithus", 1451, 55, 60, "B"),
+    # Forever: starting island of the Skyborne (race 95), both factions; offered only to Skyborne characters
+    Z(16593, "ZephrasIsle", "Zephras Isle", 2521, 1, 12, "B", race=95),
     # cities / hubs: not selectable; their quests show up only if class, chain or if you are there
     Z(1519, "Stormwind", "Stormwind City", 1453, 1, 60, "A", hub=True),
     Z(1537, "Ironforge", "Ironforge", 1455, 1, 60, "A", hub=True),
@@ -97,12 +99,15 @@ EDGES = [
     (15, 400, 640), (361, 618, 640), (361, 493, 400), (618, 493, 500),
     # links between continents (boat, zeppelin)
     (1637, 1497, 420), (1637, 33, 480), (148, 141, 300), (148, 11, 420), (1519, 148, 420),
+    # Zephras Isle: skycutter to Dalaran and the Skyborne portal to Stormwind (Alliance), skycutter to Mulgore (Horde)
+    (16593, 1519, 600), (16593, 215, 500),
 ]
 
 # modes of the links that are not on foot (for the journey text)
 MODES = {frozenset((1519, 1537)): "tram", frozenset((1519, 11)): "boat", frozenset((33, 17)): "boat",
          frozenset((148, 11)): "boat", frozenset((1519, 148)): "boat", frozenset((148, 141)): "boat",
-         frozenset((1637, 1497)): "zeppelin", frozenset((1637, 33)): "zeppelin"}
+         frozenset((1637, 1497)): "zeppelin", frozenset((1637, 33)): "zeppelin",
+         frozenset((16593, 1519)): "skycutter", frozenset((16593, 215)): "skycutter"}
 
 # Era -> Forever: AreaID -> (sx, ox, sy, oy), from QuestieDB src/support/eraToForever.lua
 ERA_TO_FOREVER = {
@@ -628,7 +633,7 @@ def main():
 
     zl = {}
     for z in ZONES:
-        zl[z["area"]] = {k: z[k] for k in ("name", "ui", "min", "max", "faction", "cont") if k in z}
+        zl[z["area"]] = {k: z[k] for k in ("name", "ui", "min", "max", "faction", "cont", "race") if k in z}
         if z.get("hub"):
             zl[z["area"]]["hub"] = True
     write(os.path.join(out, "Zones.lua"), HEADER + "OFA.Zones = " + lua(zl) + "\nOFA.ZoneEdges = " +

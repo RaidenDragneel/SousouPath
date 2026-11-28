@@ -10,6 +10,11 @@ local R_OBJ = 400                    -- yards: overlapping objectives are done i
 local R_EN_ROUTE = 1000              -- yards: "on the way" pickups relative to the bundle
 local MAX_BUNDLE, TOP_SEEDS = 16, 10
 local IMMEDIATE_YD = 350               -- turn-ins already complete within this distance of the player: first of all
+local HERE_YD = 60                     -- quests offered right where you stand: picked up at once (no detour later)
+-- "clear the area before leaving": a bundle that starts near you wins over a far one if it yields at least LOCAL_KEEP
+-- of it (a far bundle then comes back to this area later, which is the classic back-and-forth)
+local LOCAL_YD, LOCAL_KEEP = 450, 0.75
+R.LOCAL_KEEP = LOCAL_KEEP
 -- XP from mobs killed while doing objectives, as a share of quest XP.
 -- Only used to simulate levels (when you will level up within the plan). TO TUNE.
 R.MOB_XP_FACTOR = 0.8
@@ -673,15 +678,23 @@ local function objectiveSummary(q)
   return table.concat(names, ", ")
 end
 
-local function emit(steps, e, sim, bi)
+-- Emits the steps of a chosen bundle in route order. Each step gets t (seconds from the plan start, when the step is
+-- done) and each turn-in its xp; turn-ins also go to `events` (time to the next level). Same time model as evaluate:
+-- travel + objective work + pick-up/turn-in, so the last step is at about the bundle's e.time.
+local function emit(steps, e, sim, bi, ctx, t0, events)
   local instSeen, seenObj = {}, {}
+  local t, cur, instDone, objStep = t0 or 0, sim.pos, {}, {}
   for _, n in ipairs(e.seq) do
     local q = n.c.q
+    if cur then t = t + travel(cur, n.pt) end
+    cur = n.pt
     if n.r == 1 then
+      t = t + PICKUP_SEC
       steps[#steps + 1] = { kind = "pickup", q = q.id, name = q.name, qlvl = q.lvl, who = q.s and q.s.n,
-        turn = q.f and q.f.n, z = q.P.z, x = q.P.x, y = q.P.y, lvl = sim.lvl, b = bi }
+        turn = q.f and q.f.n, z = q.P.z, x = q.P.x, y = q.P.y, lvl = sim.lvl, b = bi, t = t }
     elseif n.r == 2 then
       if q.inst then
+        if not instDone[q.inst] then instDone[q.inst] = true; t = t + S.dungeonSeconds(q.inst) end
         if not instSeen[q.inst] then
           instSeen[q.inst] = true
           local ids = {}
@@ -690,17 +703,26 @@ local function emit(steps, e, sim, bi)
           end
           local d = OFA.DungeonById[q.inst]
           steps[#steps + 1] = { kind = "dungeon", inst = q.inst, name = d and d.name or q.inst, quests = ids,
-            z = q.O.z, x = q.O.x, y = q.O.y, lvl = sim.lvl, b = bi }
+            z = q.O.z, x = q.O.x, y = q.O.y, lvl = sim.lvl, b = bi, t = t }
         end
-      elseif not seenObj[q.id] then
-        seenObj[q.id] = true                       -- a single "complete" step per quest (first spot visited)
-        local pt = n.pt
-        steps[#steps + 1] = { kind = "objective", q = q.id, name = q.name, qlvl = q.lvl, what = objectiveSummary(q), turn = q.f and q.f.n,
-          z = pt.z, x = pt.x, y = pt.y, lvl = sim.lvl, b = bi, noCoords = (q.O == nil) or nil }
+      else
+        t = t + q.work / math.max(n.c.nWork or 1, 1)
+        if not seenObj[q.id] then
+          seenObj[q.id] = true                     -- a single "complete" step per quest (first spot visited)
+          local pt = n.pt
+          steps[#steps + 1] = { kind = "objective", q = q.id, name = q.name, qlvl = q.lvl, what = objectiveSummary(q), turn = q.f and q.f.n,
+            z = pt.z, x = pt.x, y = pt.y, lvl = sim.lvl, b = bi, noCoords = (q.O == nil) or nil, t = t }
+          objStep[q.id] = steps[#steps]
+        else
+          objStep[q.id].t = t                      -- the objective is done at its last spot
+        end
       end
     else
+      t = t + TURNIN_SEC
+      local xp = S.xp(q, sim.lvl, ctx) * (1 + R.MOB_XP_FACTOR)
       steps[#steps + 1] = { kind = "turnin", q = q.id, name = q.name, qlvl = q.lvl, who = q.f and q.f.n,
-        z = q.F.z, x = q.F.x, y = q.F.y, lvl = sim.lvl, b = bi }
+        z = q.F.z, x = q.F.x, y = q.F.y, lvl = sim.lvl, b = bi, t = t, xp = xp }
+      if events then events[#events + 1] = { t = t, xp = xp } end
     end
   end
 end
@@ -709,6 +731,18 @@ end
 -- ctx: level, xp, xpMax, pos, completed, active, zones, ignored, profile, raceBit, classBit,
 --      allowElite, xpOverride, stopLevel
 -- "near" zones: the chosen ones + those within 15 minutes of travel (chains do not take you too far)
+-- seconds along the plan until `need` XP is earned (nil if the plan does not get there)
+function R.TimeToXP(plan, need)
+  if not (plan and plan.events) or not need then return nil end
+  if need <= 0 then return 0 end
+  local got = 0
+  for _, ev in ipairs(plan.events) do
+    got = got + ev.xp
+    if got >= need then return ev.t end
+  end
+  return nil
+end
+
 function R.NearZones(ctx)
   local near = {}
   for z in pairs(ctx.zones) do near[z] = true end
@@ -736,6 +770,7 @@ function R.Plan(ctx, maxSteps)
     zone = (ctx.pos and OFA.Zones[ctx.pos.z] and not OFA.Zones[ctx.pos.z].hub) and ctx.pos.z or nil,
   }
   local steps, totalXP, totalT, bi = {}, 0, 0, 0
+  local events = {}
   local totTravel, totWork, totFixed = 0, 0, 0
   local startLvl = sim.lvl
   -- quest log slots taken now (old quests and quests outside the database included) and the limit
@@ -757,7 +792,7 @@ function R.Plan(ctx, maxSteps)
     if #imm > 0 then
       local e = evaluate(imm, sim.pos, ctx, sim.lvl, true)
       bi = bi + 1
-      emit(steps, e, sim, bi)
+      emit(steps, e, sim, bi, ctx, totalT, events)
       totalXP, totalT = totalXP + e.xp, totalT + e.time
       totTravel, totWork, totFixed = totTravel + e.travel, totWork + e.work, totFixed + e.fixed
       sim.pos = e.endpos or sim.pos
@@ -768,6 +803,25 @@ function R.Plan(ctx, maxSteps)
         sim.log = sim.log - 1
       end
       gainXP(sim, e.xp * (1 + R.MOB_XP_FACTOR))
+    end
+    -- quests offered right where you stand (e.g. by the NPC you just turned in to): take them now, otherwise the route
+    -- may walk away and come back for them. Not grey ones, not breadcrumbs to elsewhere, and only with room in the log.
+    local here = {}
+    for _, q in ipairs(R.all) do
+      if not ctx.ignored[q.id] and q.P and pdist(sim.pos, q.P) <= HERE_YD and R.eligible(q, ctx, sim)
+         and not isBreadcrumb(q) and (q.lvl or sim.lvl) >= sim.lvl - R.GreenRange(sim.lvl) then
+        here[#here + 1] = q
+      end
+    end
+    table.sort(here, function(a, b) return a.id < b.id end)
+    if #here > 0 then bi = bi + 1 end
+    for _, q in ipairs(here) do
+      if sim.log >= (R.logMax or 20) - 2 then break end
+      totalT, totFixed = totalT + PICKUP_SEC, totFixed + PICKUP_SEC
+      steps[#steps + 1] = { kind = "pickup", q = q.id, name = q.name, qlvl = q.lvl, who = q.s and q.s.n,
+        turn = q.f and q.f.n, z = q.P.z, x = q.P.x, y = q.P.y, lvl = sim.lvl, b = bi, t = totalT }
+      sim.active[q.id] = { complete = false }
+      sim.log = sim.log + 1
     end
   end
 
@@ -823,6 +877,22 @@ function R.Plan(ctx, maxSteps)
         if not tried[c] and not c.q.inst and homeOf(c) == here then list[#list + 1] = c; tried[c] = true; n = n + 1 end
       end
     end
+    -- seeds that start near you: always evaluated, for the "clear the area" rule below
+    local function startPt(c)
+      if c.state == "avail" then return c.q.P end
+      if c.state == "ready" then return c.q.F end
+      return c.q.O or c.q.P
+    end
+    if sim.pos then
+      local n = 0
+      for _, c in ipairs(seeds) do
+        if n >= 6 then break end
+        local p0 = startPt(c)
+        if not tried[c] and not c.q.inst and p0 and p0.z == sim.pos.z and pdist(sim.pos, p0) <= LOCAL_YD then
+          list[#list + 1] = c; tried[c] = true; n = n + 1
+        end
+      end
+    end
     -- richness: how much there is to do in each zone (going to a zone for 1-2 quests is not worth it)
     local rich = {}
     for _, c in ipairs(cands) do
@@ -830,6 +900,7 @@ function R.Plan(ctx, maxSteps)
       if h then rich[h] = (rich[h] or 0) + 1 end
     end
     local bestE, bestBatch, bestScore, bestHome, inE, inBatch, inScore
+    local locE, locBatch, locScore, locHome
     R.logStart = sim.log
     for _, seed in ipairs(list) do
       local batch, e, home = buildBundle(seed, cands, sim.pos, ctx, sim.lvl, profile.keepFrac)
@@ -842,6 +913,9 @@ function R.Plan(ctx, maxSteps)
       end
       if not bestScore or sc > bestScore then bestE, bestBatch, bestScore, bestHome = e, batch, sc, home end
       if here and home == here and (not inScore or sc > inScore) then inE, inBatch, inScore = e, batch, sc end
+      local first = e.seq and e.seq[1]
+      if sim.pos and first and first.pt.z == sim.pos.z and pdist(sim.pos, first.pt) <= LOCAL_YD
+         and (not locScore or sc > locScore) then locE, locBatch, locScore, locHome = e, batch, sc, home end
       end
     end
     if ctx.dungeons ~= false then
@@ -850,6 +924,12 @@ function R.Plan(ctx, maxSteps)
       end
     end
     if inScore and bestScore and inScore >= R.STAY * bestScore then bestE, bestBatch, bestScore, bestHome = inE, inBatch, inScore, here end
+    -- clear the area: if the chosen bundle starts far away and a bundle starting near you yields enough, do that first
+    if locScore and bestE and bestE ~= locE then
+      local f = bestE.seq and bestE.seq[1]
+      local far = f and sim.pos and (f.pt.z ~= sim.pos.z or pdist(sim.pos, f.pt) > LOCAL_YD)
+      if far and locScore >= R.LOCAL_KEEP * bestScore then bestE, bestBatch, bestScore, bestHome = locE, locBatch, locScore, locHome end
+    end
     if not bestBatch then
       -- only quests not doable now are left (e.g. a dungeon with a single quest): widen the level limit and retry
       if sim.relax == 0 then sim.relax = 3 else break end
@@ -857,7 +937,7 @@ function R.Plan(ctx, maxSteps)
 
     bestE = evaluate(bestBatch, sim.pos, ctx, sim.lvl, true, bestHome or nil)      -- optimized order (2-opt) for the chosen bundle
     bi = bi + 1
-    emit(steps, bestE, sim, bi)
+    emit(steps, bestE, sim, bi, ctx, totalT, events)
     totalXP = totalXP + bestE.xp
     totalT = totalT + bestE.time
     totTravel, totWork, totFixed = totTravel + bestE.travel, totWork + bestE.work, totFixed + bestE.fixed
@@ -883,5 +963,6 @@ function R.Plan(ctx, maxSteps)
   end
 
   return { steps = steps, xp = totalXP, seconds = totalT, startLevel = startLvl, endLevel = sim.lvl, endXP = sim.xp, bundles = bi,
+    events = events,
     travelSeconds = totTravel, workSeconds = totWork, fixedSeconds = totFixed }
 end

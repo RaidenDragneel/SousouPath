@@ -72,6 +72,32 @@ P.PATHS = {
 }
 P.PATHS[7] = P.PATHS[3]      -- Gnome like Dwarf
 P.PATHS[8] = P.PATHS[2]      -- Troll like Orc
+-- new Forever races (Skyborne: Zephras Isle, then Stormwind or Mulgore): their start zone + the classic path of
+-- their faction from level 10, without the other races' starting zones
+P.DEFAULT = {
+  A = { 40, 44, 10, 11, 45, 33, 3, 47, 440, 490, 28, 139, 46, 618, 1377 },
+  H = { 17, 406, 331, 400, 405, 15, 33, 357, 440, 490, 361, 618, 1377, 28, 139 },
+}
+
+-- starting zones and the races that start there (for the warning when you pick another race's start)
+P.START_OF = { [12] = "Human", [1] = "Dwarf and Gnome", [141] = "Night Elf", [14] = "Orc and Troll", [215] = "Tauren",
+  [85] = "Undead", [16593] = "Skyborne" }
+
+-- selected starting zones of OTHER races: { { area, name, race } }. They stay selectable: the route includes them,
+-- but the trip there (and some quests chains) are made for those races.
+function P.ForeignStarts(zones, raceID)
+  local own = {}
+  if raceID and OFA.RaceStart[raceID] then own[OFA.RaceStart[raceID]] = true end
+  for z, Z in pairs(OFA.Zones) do if Z.race and Z.race == raceID then own[z] = true end end
+  local out = {}
+  for z, on in pairs(zones or {}) do
+    if on and P.START_OF[z] and not own[z] and OFA.Zones[z] then
+      out[#out + 1] = { area = z, name = OFA.Zones[z].name, race = P.START_OF[z] }
+    end
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
 
 -- level (optional): zones whose whole range is below it are left out (nothing to level there any more)
 function P.Useful(Z, level)
@@ -81,6 +107,12 @@ end
 function P.Path(raceID, faction, level)
   faction = faction or OFA.RaceFaction[raceID or 0] or OFA.PlayerFaction or "A"
   local list = P.PATHS[raceID or 0]
+  if not list then
+    -- new Forever races: their own start zone (if we have it) + the faction's classic path
+    list = {}
+    for z, Z in pairs(OFA.Zones) do if Z.race and Z.race == raceID then list[#list + 1] = z end end
+    for _, z in ipairs(P.DEFAULT[faction] or {}) do list[#list + 1] = z end
+  end
   local set = {}
   if list then
     for _, z in ipairs(list) do
@@ -89,7 +121,7 @@ function P.Path(raceID, faction, level)
     end
   end
   if next(set) == nil then
-    -- unknown race (e.g. new Forever races) or nothing left on the path: all the faction's zones still useful
+    -- nothing left on the path (e.g. a high level): all the faction's zones still useful
     for _, z in ipairs(OFA.ZoneList(faction)) do
       if P.Useful(OFA.Zones[z.area] or z, level) then set[z.area] = true end
     end

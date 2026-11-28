@@ -571,5 +571,86 @@ do
   check(tDruid < 60 and R.travel(from, mg) > tDruid, "druid teleport to Moonglade")
 end
 
+-- time to the next level along the route: XP events at every turn-in, in order, within the plan's time
+do
+  local R = OFA.Router
+  local plan = R.Plan(makeCtx({ level = 1, pos = { z = 12, x = 48, y = 42 } }), 30)
+  local ev = plan.events or {}
+  check(#ev > 0, "plan XP events")
+  local last, sum = 0, 0
+  for _, e in ipairs(ev) do
+    check(e.t >= last, "XP events in time order")
+    last = e.t; sum = sum + e.xp
+  end
+  check(last <= plan.seconds + 1, "last XP event within the plan time (" .. math.floor(last) .. " > " .. math.floor(plan.seconds) .. ")")
+  check(R.TimeToXP(plan, ev[1].xp) == ev[1].t, "time to the first turn-in XP")
+  check(R.TimeToXP(plan, sum + 1) == nil, "beyond the plan: no estimate")
+  check(R.TimeToXP(plan, 0) == 0, "nothing needed: 0")
+  print(string.format("time to level: %d turn-ins, first at %ds, all at %ds (plan %ds)", #ev, ev[1].t, last, plan.seconds))
+end
+
+-- the box keeps only the last ticks: many items done at the same place do not pile up
+do
+  local G = OFA.Guide
+  local c = makeCtx({ level = 1, pos = { z = 12, x = 48, y = 42 } })
+  G.snap = nil
+  G.Update(c, OFA.Router.Plan(c, 30))
+  local maxTicks, steps = 0, 0
+  for _ = 1, 14 do
+    local plan = OFA.Router.Plan(c, 30)
+    local s1 = plan.steps[1]
+    if not s1 then break end
+    if s1.kind == "pickup" then c.active[s1.q] = { complete = false }
+    elseif s1.kind == "objective" then c.active[s1.q] = { complete = true }
+    elseif s1.kind == "turnin" then c.completed[s1.q] = true; c.active[s1.q] = nil end
+    c.pos = { z = s1.z, x = s1.x, y = s1.y }
+    steps = steps + 1
+    G.Update(c, OFA.Router.Plan(c, 30))
+    local n = 0
+    for _, it in ipairs(G.snap and G.snap.items or {}) do if G.ItemDone(it, c) then n = n + 1 end end
+    if n > maxTicks then maxTicks = n end
+  end
+  check(steps >= 10, "walked the first steps")
+  check(maxTicks <= 2, "at most 2 ticks in the box, got " .. maxTicks)
+  print(string.format("box over %d steps: at most %d ticks", steps, maxTicks))
+  G.snap = nil
+end
+
+-- quests offered right where you stand are picked up at once (Elegael Thornpaw, Zephras Isle: no trip south and back)
+do
+  local R = OFA.Router
+  local c = makeCtx({ level = 10, raceBit = 2 ^ 32, faction = "A", classBit = 2 ^ 7, pos = { z = 16593, x = 61.7, y = 39.1 },
+    zones = { [16593] = true } })
+  for _, q in ipairs(R.all) do
+    if q.P and q.P.z == 16593 and (q.lvl or 0) <= 9 then c.completed[q.id] = true end
+  end
+  c.completed[94484] = true
+  for _, id in ipairs({ 94896, 94897, 93317, 93797, 92679 }) do c.completed[id] = nil; c.active[id] = { complete = false } end
+  local plan = R.Plan(c, 30)
+  local first = {}
+  for k = 1, 3 do local st = plan.steps[k]; if st and st.kind == "pickup" then first[st.q] = true end end
+  check(first[94485] and first[94486] and first[94487], "the 3 quests of the NPC you stand next to are picked up first")
+  local back = 0
+  for k = 4, #plan.steps do local st = plan.steps[k]; if st.kind == "turnin" and (st.q == 94485 or st.q == 94486 or st.q == 94487) then back = math.max(back, k) end end
+  check(back > 0 and back <= 15, "and turned in before leaving the area (step " .. back .. ")")
+end
+
+-- clear the area before leaving: 300 yd from Elegael, with turn-ins waiting far south, his 3 quests come first
+do
+  local R = OFA.Router
+  local c = makeCtx({ level = 10, raceBit = 2 ^ 32, faction = "A", classBit = 2 ^ 7, pos = { z = 16593, x = 57.3, y = 30.7 },
+    zones = { [16593] = true } })
+  for _, q in ipairs(R.all) do
+    if q.P and q.P.z == 16593 and (q.lvl or 0) <= 9 then c.completed[q.id] = true end
+  end
+  c.completed[94484] = true
+  for _, id in ipairs({ 93317, 93797, 92679 }) do c.completed[id] = nil; c.active[id] = { complete = false } end
+  for _, id in ipairs({ 94896, 94897 }) do c.completed[id] = nil; c.active[id] = { complete = true } end
+  local plan = R.Plan(c, 30)
+  local pos = {}
+  for k, st in ipairs(plan.steps) do if st.kind == "pickup" and (st.q == 94485 or st.q == 94486 or st.q == 94487) then pos[#pos + 1] = k end end
+  check(#pos == 3 and pos[3] <= 5, "the quests 300 yd away come before the trip south (steps " .. table.concat(pos, ",") .. ")")
+end
+
 if fails > 0 then error(fails .. " checks failed") end
 print("ALL CHECKS OK")

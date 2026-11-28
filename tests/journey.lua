@@ -12,7 +12,7 @@ OFA.Router.Prepare()
 local U, R = OFA.Util, OFA.Router
 
 local CLASS_NAMES = { [1] = "Warrior", [2] = "Paladin", [3] = "Hunter", [4] = "Rogue", [5] = "Priest", [7] = "Shaman", [8] = "Mage", [9] = "Warlock", [11] = "Druid" }
-local RACE_NAMES = { [1] = "Human", [2] = "Orc", [3] = "Dwarf", [4] = "Night Elf", [5] = "Undead", [6] = "Tauren", [7] = "Gnome", [8] = "Troll" }
+local RACE_NAMES = { [95] = "Skyborne", [1] = "Human", [2] = "Orc", [3] = "Dwarf", [4] = "Night Elf", [5] = "Undead", [6] = "Tauren", [7] = "Gnome", [8] = "Troll" }
 local VALID = {   -- classes allowed per race (Classic)
   [1] = { 1, 2, 4, 5, 8, 9 }, [2] = { 1, 3, 4, 7, 9 }, [3] = { 1, 2, 3, 4, 5 }, [4] = { 1, 3, 4, 5, 11 },
   [5] = { 1, 4, 5, 8, 9 }, [6] = { 1, 3, 7, 11 }, [7] = { 1, 4, 8, 9 }, [8] = { 1, 3, 4, 5, 7, 8 },
@@ -21,8 +21,9 @@ local VALID = {   -- classes allowed per race (Classic)
 local violations = {}
 local function violate(msg) if #violations < 40 then violations[#violations + 1] = msg end; violations.n = (violations.n or 0) + 1 end
 
-local function journey(race, class, profileKey)
-  local faction = OFA.RaceFaction[race]
+local function journey(race, class, profileKey, fac)
+  local faction = fac or OFA.RaceFaction[race]
+  OFA.simRace = race
   local raceBit, classBit = OFA.RaceBit(race, faction), 2 ^ (class - 1)
   local ctx = {
     level = 1, xp = 0, xpMax = nil, completed = {}, active = {}, ignored = {}, ignoredDungeons = {}, zones = {},
@@ -110,6 +111,12 @@ for race = 1, 8 do
   end
 end
 -- without dungeons (no group available): must still get to the end
+-- Skyborne (Forever, race 95): Zephras Isle, then the faction's path
+for _, spec in ipairs({ { "A", 8 }, { "H", 7 } }) do
+  local r = journey(95, spec[2], "route", spec[1])
+  r.label = r.label .. " " .. spec[1]
+  results[#results + 1] = r
+end
 for _, spec in ipairs({ { 1, 1 }, { 2, 3 }, { 4, 11 } }) do
   local r = journey(spec[1], spec[2], "nodungeon")
   r.label = r.label:gsub("%(nodungeon%)", "(no dungeons)")

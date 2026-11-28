@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.5
+**Route**
+- The route is now built once and followed like a written guide. It is created when you choose your zones (the
+  wizard spinner), saved per character, and in game each step ticks when the game confirms it, also if you do it
+  out of order. It no longer changes after every quest.
+- It is rebuilt only when needed: you change zones or route options, you skip a stop, the next quest is not offered
+  to you, your level is 3+ levels away from what the route expected, or you press "Recalculate route" in the window
+  (or type /sp replan). The box shows "Recalculating your route..." meanwhile.
+- If a quest of the route is not in the state it expected (items lost, quest abandoned), the box shows what is
+  really missing (pick it up again, or its objectives) before the turn-in.
+- Clear the area before leaving: quests offered where you stand are picked up at once, and the quests near you are
+  done before a far trip when they yield almost as much. No more walking away and coming back for them.
+- Time to the next level comes from the route: it knows which turn-in levels you up and when you get there.
+
+**Box**
+- Only the last 2 completed steps keep their tick; older ones leave the list.
+- New "Later on the route" section: the quests already in your log, with their next objective and counter, or
+  "turn in" when complete.
+- No more double verbs in objectives (e.g. "Find Aamelia Windfield" instead of "Kill Find Aamelia Windfield").
+- The icon circles of two rows no longer touch.
+
+**Window and wizard**
+- "Recalculate route" button in the Route tab; the summary shows the hours left to the end of the route and the
+  zones the route added by itself.
+- The wizard warns you when you pick another race's starting zone (e.g. Teldrassil for a Skyborne): the trip is
+  long and some quests there are for that race only. You can keep it.
+
 ## 1.0.4
 - The automatic Blizzard map pin on the current step is now off by default: the game's own quest areas stay on the
   map and the arrow with its radar guides you. You can turn the pin back on in the options; the "Go" buttons still

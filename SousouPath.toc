@@ -2,7 +2,7 @@
 ## Title: SousouPath
 ## Notes: Leveling route planner for WoW Forever: pick the zones of your 1-60 path, get the best XP/hour route (class quests and dungeons included).
 ## Author: Matteo
-## Version: 1.0.4
+## Version: 1.0.5
 ## SavedVariables: SousouPathDB
 ## SavedVariablesPerCharacter: SousouPathCharDB
 ## X-License: GPL-3.0
@@ -74,6 +74,7 @@ Core\Hints.lua
 Core\QuestList.lua
 Core\Guide.lua
 Core\Simulate.lua
+Core\Route.lua
 UI\Theme.lua
 UI\Skin.lua
 UI\Arrow.lua
