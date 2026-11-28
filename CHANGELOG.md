@@ -1,8 +1,21 @@
 # Changelog
 
+## 1.0.4
+- The automatic Blizzard map pin on the current step is now off by default: the game's own quest areas stay on the
+  map and the arrow with its radar guides you. You can turn the pin back on in the options; the "Go" buttons still
+  mark the map when you click them.
+
+## 1.0.3
+- Skyborne support: Zephras Isle (their starting island) is now in the route, with its 132 quests from the Questie
+  Forever database. The recommended path starts there, then continues from Stormwind (Alliance) or Mulgore (Horde).
+  Zephras Isle is offered only to Skyborne characters.
+
+## 1.0.2
+- New Forever races (Skyborne): the recommended path is now the classic path of your faction from level 10,
+  instead of every zone.
+
 ## 1.0.1
-- Fixed: on WoW Forever the race was not detected (the vanilla client gives no numeric race id). The recommended
-  path selected every zone of the faction instead of your race's path, and race-specific quests could be missed.
+- Race detection reads the english race name first (works on clients without a numeric race id).
 
 ## 1.0.0
 - First public release.

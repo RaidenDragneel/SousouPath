@@ -78,14 +78,18 @@ W.Finish()
 assert(SousouPathDB.wizardDone == true, 'wizard not marked as done')
 assert(next(SousouPathDB.zones), 'zones not applied')
 """)
-run("race id on a vanilla client (no numeric id from UnitRace)", """
+run("race id (with and without the numeric id), Skyborne", """
 local OFA = SousouPath
 local function cnt(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 local cases = { {1,'Human'}, {2,'Orc'}, {3,'Dwarf'}, {4,'NightElf'}, {5,'Scourge'}, {6,'Tauren'}, {7,'Gnome'}, {8,'Troll'} }
-for _, c in ipairs(cases) do
-  STATE.race, STATE.raceToken = c[1], nil
-  assert(OFA.RaceID() == c[1], 'race id for ' .. c[2] .. ': ' .. tostring(OFA.RaceID()))
+for _, noId in ipairs({ false, true }) do
+  STATE.noRaceId = noId
+  for _, c in ipairs(cases) do
+    STATE.race, STATE.raceToken = c[1], nil
+    assert(OFA.RaceID() == c[1], 'race id for ' .. c[2] .. ': ' .. tostring(OFA.RaceID()))
+  end
 end
+STATE.noRaceId = nil
 -- a night elf at level 8: the curated path (13 zones), not every Alliance zone (33)
 STATE.race = 4
 local n = cnt(OFA.ZonePicker.Path(OFA.RaceID(), 'A', 8))
@@ -93,7 +97,16 @@ assert(n > 5 and n < 20, 'night elf recommended path should be the curated one, 
 assert(OFA.RaceBit(OFA.RaceID(), 'A') == 2 ^ 3, 'night elf race bit')
 -- unknown token (new Forever race): falls back, no error
 STATE.raceToken = 'Skyborne'
-assert(OFA.RaceID() == nil, 'unknown race must be nil')
+assert(OFA.RaceID() == 95, 'skyborne race id: ' .. tostring(OFA.RaceID()))
+local function inList(a) for _, z in ipairs(OFA.ZoneList('A')) do if z.area == a then return true end end end
+assert(inList(16593), 'Zephras Isle offered to a skyborne')
+-- a new Forever race gets its faction's classic path, not every zone
+local sa = OFA.ZonePicker.Path(OFA.RaceID(), 'A', 8)
+assert(cnt(sa) > 5 and cnt(sa) < 20 and sa[16593] and sa[40] and not sa[12] and not sa[141], 'skyborne alliance path: ' .. cnt(sa) .. ' zones')
+local sh = OFA.ZonePicker.Path(OFA.RaceID(), 'H', 8)
+assert(cnt(sh) > 5 and cnt(sh) < 20 and sh[16593] and sh[17] and not sh[14], 'skyborne horde path: ' .. cnt(sh) .. ' zones')
+STATE.raceToken = nil; STATE.race = 1
+assert(not inList(16593), 'Zephras Isle must not be offered to a human')
 STATE.raceToken, STATE.race = nil, 1
 """)
 run("wizard closed without applying", """
@@ -486,5 +499,14 @@ FIRE('QUEST_TURNED_IN')
 """)
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))
+run("no automatic Blizzard map pin by default", """
+assert(SousouPathDB.waypoint == false, 'map pin option must default to off')
+STATE.waypoint = nil
+SousouPath.Recompute()
+SousouPath.Arrow.Tick()
+assert(not STATE.waypoint, 'an automatic Blizzard map pin was set')
+SousouPath.Arrow.PointTo({ z = 12, x = 40, y = 60 })
+assert(STATE.waypoint, 'the Go button must still mark the map')
+""")
 print("waypoint:", lua.eval("STATE.waypoint and (STATE.waypoint.ui .. ' ' .. STATE.waypoint.x)"))
 print("errors:", len(errors)); sys.exit(1 if errors else 0)

@@ -7,7 +7,7 @@ local DEFAULTS = {
   ignored = {},
   ignoredDungeons = {},
   allowElite = false,
-  waypoint = true,                    -- sets the Blizzard waypoint on the current step
+  waypoint = false,                   -- Blizzard map pin on the current step (off: the arrow + radar guide you)
   arrow = true,
   shown = true,
   locked = false,                     -- prevents dragging the box and the arrow
@@ -496,6 +496,14 @@ function OFA.ApplyDefaults()
   for k, v in pairs(DEFAULTS) do
     if DB[k] == nil then
       if type(v) == "table" then DB[k] = U.copy(v) else DB[k] = v end
+    end
+  end
+  -- 1.0.4: the automatic Blizzard map pin is off by default (the arrow guides you); turn it off once for everyone
+  if not DB.wpOff104 then
+    DB.wpOff104 = true
+    if DB.waypoint then
+      DB.waypoint = false
+      if C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
     end
   end
   if not DB.zones then
