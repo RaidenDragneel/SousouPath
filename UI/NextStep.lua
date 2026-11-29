@@ -32,6 +32,15 @@ function UI.StepParts(s)
   elseif s.kind == "dungeon" then
     p.action, p.quest = L.dungeon_word, s.name
     p.extra = L.group_needed:format(#(s.quests or {}))
+  elseif s.kind == "bind" then
+    p.action, p.quest, p.npc = "Set your Hearthstone", "at the inn", s.inn
+  elseif s.kind == "hearth" then
+    p.action, p.quest = "Use your Hearthstone", s.inn and ("back to " .. s.inn) or ""
+  elseif s.kind == "flight" then
+    p.action, p.quest, p.npc = "Unlock the flight point", "", s.who
+  elseif s.kind == "abandon" then
+    p.action, p.quest, p.lvl = "Abandon", s.name, s.qlvl
+    p.extra = "quest log full: it is no longer worth it"
   else
     p.action, p.quest = "?", "?"
   end
@@ -155,6 +164,7 @@ local function newRow()
   r.close = iconButton(r, 14, function(self)
     if self.qid then G.dismissed[self.qid] = true end
     if self.detour then OFA.Arrow.Detour(nil) end
+    if self.flights then OFA.flightsNew = nil end
     UI.Refresh()
   end, "x")
   r:SetScript("OnEnter", function(self)
@@ -166,6 +176,7 @@ local function newRow()
     if OFA.HintTip then OFA.HintTip.Hide() end
   end)
   r:SetScript("OnClick", function(self)
+    if self.click then self.click(); return end
     if type(self.target) == "table" then OFA.Arrow.PointTo(self.target) end
   end)
   return r
@@ -265,6 +276,7 @@ local function put(y, o)
     r.close:SetPoint("TOPRIGHT", -8 - rightW, -2)
     r.close.qid = type(o.close) == "number" and o.close or nil
     r.close.detour = o.close == "detour"
+    r.close.flights = o.close == "flights"
     r.close:Show()
     rightW = rightW + 16
   end
@@ -308,7 +320,7 @@ local function put(y, o)
   end
   -- a row with an icon circle (20 px) is never shorter than the circle plus a gap: circles must not touch
   if r.iconBg:IsShown() and not o.h and h < 24 then h = 24 end
-  r.q, r.state, r.target, r.hl = o.q, o.state, o.target, o.hl ~= false
+  r.q, r.state, r.target, r.hl, r.click = o.q, o.state, o.target, o.hl ~= false, o.click
   r:SetHeight(h)
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", f.body, "TOPLEFT", 1, y)
@@ -325,7 +337,7 @@ local function sep(y)
   r.accent:Hide(); r.icon:Hide(); r.iconBg:Hide(); r.boxO:Hide(); r.boxI:Hide(); r.close:Hide(); r.check:Hide()
   r.pill:Hide(); r.pbg:Hide(); r.pfg:Hide(); r.count:SetText("")
   r.left:SetText(""); r.right:SetText(""); r.sub:Hide()
-  r.q, r.target, r.hl = nil, nil, false
+  r.q, r.target, r.hl, r.click = nil, nil, false, nil
   r:SetHeight(1)
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", f.body, "TOPLEFT", 8, y - 4)
@@ -433,6 +445,10 @@ end
 
 ---------------------------------------------------------------- building the box
 local function arrowGoalFor(it, ctx, pos)
+  if it.kind == "abandon" then return nil end         -- done from the quest log, where you are
+  if it.kind == "bind" then return { z = it.z, x = it.x, y = it.y, text = "Set your Hearthstone: " .. (it.inn or "inn") } end
+  if it.kind == "flight" then return { z = it.z, x = it.x, y = it.y, text = "Flight point: " .. (it.who or "flight master") } end
+  if it.kind == "hearth" then return nil end          -- no walking: use the stone (the button shows it)
   local q = it.q and OFA.Data.quests[it.q]
   if it.kind == "dungeon" then
     local d = OFA.DungeonById[it.inst]
@@ -457,7 +473,7 @@ local function arrowGoalFor(it, ctx, pos)
   end
 end
 
-local lastGoalKey
+local lastGoalKey, lastMarkKey
 function UI.Refresh()
   if not f then return end
   local plan, ctx = OFA.plan, OFA.ctx
@@ -480,6 +496,12 @@ function UI.Refresh()
   local y = -2
 
   if not f.collapsed then
+    -- flight points the route did not count on: one line, click = recalculate, x = no thanks
+    if OFA.flightsNew and #OFA.flightsNew > 0 and not (OFA.Route and OFA.Route.building) then
+      y = put(y, { icon = "chevron", iconColor = Th.gold, text = "New flight points: recalculate the route",
+        sub = table.concat(OFA.flightsNew, ", ", 1, math.min(3, #OFA.flightsNew)) .. (#OFA.flightsNew > 3 and ", ..." or "") .. "  \194\183  click",
+        bg = Th.nearBg, close = "flights", click = function() OFA.flightsNew = nil; OFA.Route.Rebuild("new flight points") end })
+    end
     -- detour (nearby services)
     local dt = OFA.Arrow.GetDetour()
     if dt then
@@ -515,8 +537,16 @@ function UI.Refresh()
       end
 
       -- travel if the stop is in another zone: a single line
-      if pos and not here then
+      if pos and not here and stop.class ~= "hearth" and stop.class ~= "abandon" then
         local j = OFA.Router.Journey(pos.z, stop.z)
+        -- a class teleport (mage, druid) when it beats the trip
+        local tp, tpName = OFA.Router.TeleportFor(ctx, pos.z, stop.z)
+        if tp and tpName and (not j or tp < j.seconds) then
+          y = put(y, { icon = "chevron", iconColor = { 0.55, 0.80, 1.00 }, size = 12,
+            text = tpName .. Th.DIM .. ", then to " .. (zoneN and zoneN.name or "?") .. "|r",
+            right = "~" .. hm(tp), rightColor = Th.dim, hl = false, target = { z = stop.z, x = stop.x, y = stop.y } })
+          j = nil
+        end
         if j and #j.zones > 1 then
           local via = {}
           for i = 1, #j.modes do
@@ -529,7 +559,7 @@ function UI.Refresh()
         end
       end
 
-      local current, lastWho
+      local current, lastWho, abandonHead
       for _, it in ipairs(stop.items) do
         local q = it.q and OFA.Data.quests[it.q]
         local done = G.ItemDone(it, ctx)
@@ -566,6 +596,34 @@ function UI.Refresh()
               count = (ob.cnt ~= "" and ob.cnt) or nil, frac = frac,
               sub = subt, box = fin, accent = isCurrent and k == 1, q = q, state = "doing", target = q.O })
           end
+        elseif it.kind == "bind" then
+          lastWho = nil
+          local inn = { z = it.z, x = it.x, y = it.y }
+          y = put(y, { icon = "npc", iconColor = Th.npc, text = "Talk to " .. Th.NPC .. (it.inn or "the innkeeper") .. "|r", size = 13,
+            right = whereText(inn), hl = false, target = inn })
+          y = put(y, { indent = 19, text = "Set your Hearthstone here", color = dimc, box = done, accent = isCurrent,
+            sub = "the route comes back here later", target = inn })
+        elseif it.kind == "flight" then
+          lastWho = nil
+          local fmp = { z = it.z, x = it.x, y = it.y }
+          y = put(y, { icon = "npc", iconColor = Th.npc, text = "Talk to " .. Th.NPC .. (it.who or "the flight master") .. "|r", size = 13,
+            right = whereText(fmp), hl = false, target = fmp })
+          y = put(y, { indent = 19, text = "Unlock the flight point", color = dimc, box = done, accent = isCurrent,
+            sub = "the route flies from here later", target = fmp })
+        elseif it.kind == "abandon" and q then
+          lastWho = nil
+          if not abandonHead then
+            abandonHead = true
+            y = put(y, { icon = "chevron", iconColor = Th.dim, text = "Quest log full: abandon", size = 13, hl = false,
+              sub = "grey or out of the way: no longer worth a slot" })
+          end
+          y = put(y, { indent = 19, text = "Abandon " .. questName(q, ctx), color = dimc, box = done, accent = isCurrent,
+            q = q, state = "doing" })
+        elseif it.kind == "hearth" then
+          lastWho = nil
+          y = put(y, { icon = "chevron", iconColor = done and Th.green or { 0.55, 0.80, 1.00 }, text = "Use your Hearthstone", size = 13,
+            color = dimc, box = done, accent = isCurrent, sub = it.inn and ("back to " .. it.inn .. ", faster than the trip") or nil,
+            hl = false })
         elseif it.kind == "dungeon" then
           -- dungeon: entrance on top, then the objectives of its quests (max DUNGEON_LINES lines, the rest summed up)
           lastWho = nil
@@ -612,13 +670,38 @@ function UI.Refresh()
         end
       end
 
+      -- markers over the NPCs and mobs of this stop (shown on their nameplates when you are near)
+      if idx == 1 and OFA.Marks then
+        local mn, mm, keys = {}, {}, {}
+        for _, it in ipairs(stop.items) do
+          if not G.ItemDone(it, ctx) then
+            local q = it.q and OFA.Data.quests[it.q]
+            local function npc(name, p)
+              if name and p and not mn[name] then mn[name] = { z = p.z, x = p.x, y = p.y }; keys[#keys + 1] = "n" .. name end
+            end
+            if it.kind == "pickup" and q then npc(q.s and q.s.n, q.P)
+            elseif it.kind == "turnin" and q then npc(q.f and q.f.n, q.F)
+            elseif it.kind == "bind" then npc(it.inn, it)
+            elseif it.kind == "flight" then npc(it.who, it)
+            elseif it.kind == "objective" and q then
+              for _, ob in ipairs(objectives(q, ctx)) do
+                if not ob.done and ob.t == "kill" and ob.text and not mm[ob.text] then mm[ob.text] = true; keys[#keys + 1] = "m" .. ob.text end
+              end
+            end
+          end
+        end
+        local mk = table.concat(keys, "|")
+        if mk ~= lastMarkKey then lastMarkKey = mk; OFA.Marks.Set(mn, mm) end
+      end
+
       -- arrow: on the current objective of the stop
       local goalItem = current
       if not goalItem then
         for _, it in ipairs(stop.items) do if not G.ItemDone(it, ctx) then goalItem = it; break end end
       end
       local goal = goalItem and arrowGoalFor(goalItem, ctx, pos) or { z = stop.z, x = stop.x, y = stop.y, text = stop.title }
-      local gk = goal and (tostring(goal.z) .. (goal.text or "") .. tostring(goalItem and goalItem.q))
+      if goalItem and (goalItem.kind == "hearth" or goalItem.kind == "abandon") then goal = nil end
+      local gk = goal and (tostring(goal.z) .. (goal.text or "") .. tostring(goalItem and goalItem.q)) or "none"
       if gk ~= lastGoalKey then
         lastGoalKey = gk
         OFA.Arrow.SetGoal(goal)
@@ -960,6 +1043,7 @@ function UI.Create()
     if self.acc >= 1 then
       self.acc = 0
       UI.Refresh()
+      if OFA.Marks then OFA.Marks.Update() end
     end
   end)
 

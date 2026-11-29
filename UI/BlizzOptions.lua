@@ -37,6 +37,8 @@ local function build()
       function() return DB().dungeons ~= false end, function(v) DB().dungeons = v; OFA.Recompute() end },
     { "Minimap button", "Shift + right-click: opens the route.",
       function() return not DB().minimap.hide end, function(v) OFA.Minimap.SetShown(v) end },
+    { "Markers on NPCs and mobs", "Star over the step NPC, skull over its mobs.",
+      function() return DB().marks ~= false end, function(v) OFA.Marks.Toggle(v) end },
   }
   for i, sp in ipairs(specs) do
     toggles[i] = K.toggleRow(panel, -80 - (i - 1) * 40, sp[1], sp[2], sp[3], sp[4], 38, 270)

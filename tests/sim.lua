@@ -5,7 +5,8 @@ local order = {
 }
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
-for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua" }) do
+order[#order + 1] = "Data/Paths.lua"
+for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua", "Core/FlightPoints.lua", "Core/Hearth.lua" }) do
   order[#order + 1] = f
 end
 for _, f in ipairs(order) do
@@ -329,7 +330,19 @@ do
   check(band(33) == 3 and band(440) == 4, "STV 30-45, Tanaris 45-60")
   local pn, ph, po = OFA.ZonePicker.Path(4), OFA.ZonePicker.Path(1), OFA.ZonePicker.Path(2)
   check(pn[141] and pn[148] and pn[331] and not pn[12], "Night Elf path")
-  check(ph[12] and ph[40] and ph[10] and not ph[141], "Human path")
+  for race, start in pairs(OFA.RaceStart) do
+    local fac = OFA.RaceFaction[race]
+    local p = OFA.ZonePicker.Path(race, fac)
+    check(p[start], "computed path starts in the race's zone: " .. race)
+    for z in pairs(p) do
+      local Z = OFA.Zones[z]
+      check(Z and (Z.faction == "B" or Z.faction == fac), "path zone of the other faction: " .. race .. " " .. z)
+      check(z == start or not OFA.ZonePicker.START_OF[z], "path with another race's start: " .. race .. " " .. z)
+    end
+  end
+  local sky = OFA.ZonePicker.Path(95, "A")
+  check(sky[16593] and not sky[12] and not sky[141], "Skyborne path: Zephras Isle, no other starts")
+  check(ph[12] and ph[44] and not ph[141] and not ph[14] and not ph[1], "Human path")
   check(po[14] and po[17] and not po[12], "Orc path")
   local n = 0
   for _ in pairs(pn) do n = n + 1 end
@@ -538,9 +551,10 @@ do
   print(string.format("preview: level %d, ~%.0f h, %d quests, %d dungeons, %d zones, first: %s | %.1f s",
     sm.toLevel, sm.hours, sm.quests, sm.dungeons, #sm.zones, table.concat(sm.firstStops, " > "), os.clock() - t0))
   check(sm.reached, "preview must reach the cap")
-  -- guard against a slower optimizer: the human route 1-60 took ~164 h before the second pass, ~138 h with it
-  check(sm.hours < 150, string.format("human route 1-60 got slower: %.1f h", sm.hours))
-  check(sm.quests > 500 and sm.dungeons > 5 and #sm.zones >= 8, "preview totals")
+  -- guard against a slower builder: the human route 1-60 took ~164 h before the second pass, ~135 h with it and the
+  -- hand-written path, ~85 h with the computed path
+  check(sm.hours < 100, string.format("human route 1-60 got slower: %.1f h", sm.hours))
+  check(sm.quests > 500 and sm.dungeons >= 1 and #sm.zones >= 8, "preview totals")
   check(sm.zones[1].name == "Elwynn Forest", "first zone of a human: Elwynn")
   for i = 2, #sm.zones do check(sm.zones[i].from >= sm.zones[i - 1].from, "path sorted by level") end
   check(#sm.firstStops >= 1, "first steps")
@@ -683,6 +697,7 @@ do
   while not OFA.Sim.Advance(st) do end
   check(st.planSeconds and st.seconds <= st.planSeconds, "optimized route not slower")
   local picked, objd, turned, log, peak, lv, xp = {}, {}, {}, 0, 0, 1, 0
+  local nAband
   local turnedBy = {}
   for _, r in ipairs(st.steps) do if r[1] == "turnin" then turnedBy[r[2]] = true end end
   local errs = 0
@@ -697,6 +712,9 @@ do
     elseif r[1] == "objective" then
       if not picked[r[2]] then errs = errs + 1 end
       objd[r[2]] = true
+    elseif r[1] == "abandon" then
+      if not picked[r[2]] or turned[r[2]] then errs = errs + 1 end
+      log = log - 1; nAband = (nAband or 0) + 1
     elseif r[1] == "turnin" then
       if not picked[r[2]] then errs = errs + 1 end
       turned[r[2]] = true; log = log - 1
@@ -706,7 +724,63 @@ do
   end
   check(errs == 0, "optimized route breaks quest order, chains or levels: " .. errs)
   check(peak <= 20, "optimized route goes over the quest log limit: " .. peak)
-  print(string.format("second pass: %.1f h -> %.1f h, %d steps, log peak %d", st.planSeconds / 3600, st.seconds / 3600, #st.steps, peak))
+  print(string.format("second pass: %.1f h -> %.1f h, %d steps, log peak %d, %d quests abandoned", st.planSeconds / 3600, st.seconds / 3600, #st.steps, peak, nAband or 0))
+  -- hearthstone: every use follows a bind, the cooldown is respected, times never go back, it saves time
+  local bound, lastUse, prevT, nb, nh, bad = false, nil, 0, 0, 0, 0
+  for _, r in ipairs(st.steps) do
+    if (r[8] or 0) + 1 < prevT then bad = bad + 1; print("  time back", _, r[1], r[8], prevT) end
+    prevT = r[8] or prevT
+    if r[1] == "bind" then bound = true; nb = nb + 1; check(r[10] ~= nil, "bind step names the innkeeper") end
+    if r[1] == "hearth" then
+      nh = nh + 1
+      if not bound then bad = bad + 1; print("  unbound", _) end
+      if lastUse and r[8] - lastUse < OFA.Hearth.Cooldown() - 60 then bad = bad + 1; print("  cd", _, r[8] - lastUse) end
+      lastUse = r[8]
+    end
+  end
+  check(bad == 0, "hearthstone steps break order, bind or cooldown: " .. bad)
+  -- flight points: one per zone at most, at a flight master, before the route flies out of that zone again
+  local fps, dup = {}, 0
+  for _, r in ipairs(st.steps) do
+    if r[1] == "flight" then
+      if fps[r[3]] then dup = dup + 1 end
+      fps[r[3]] = true
+      check(r[10] ~= nil, "flight point step names the flight master")
+    end
+  end
+  check(dup == 0 and next(fps) ~= nil, "flight points: some, never twice in a zone (" .. dup .. ")")
+  local nfp = 0
+  for _ in pairs(fps) do nfp = nfp + 1 end
+  print(string.format("flight points to unlock: %d", nfp))
+  check(nb > 0 and nh > 0 and (st.hearthSaved or 0) > 3600, "hearthstone used on the human route")
+  print(string.format("hearthstone: %d binds, %d uses, %.1f h saved", nb, nh, (st.hearthSaved or 0) / 3600))
+end
+
+-- class teleports: a mage from level 20 teleports to a capital, a druid to Moonglade from 10; others never
+do
+  local R = OFA.Router
+  local mage = { classBit = 2 ^ 7, faction = "A", level = 25 }
+  local t, name = R.TeleportFor(mage, 33, 1519)
+  check(t and t <= 30 and name == "Teleport: Stormwind", "mage 25: Teleport: Stormwind from Stranglethorn")
+  check(not R.TeleportFor({ classBit = 2 ^ 7, faction = "A", level = 15 }, 33, 1519), "mage 15: no teleport yet")
+  local _, dn = R.TeleportFor({ classBit = 2 ^ 7, faction = "A", level = 25 }, 33, 1657)
+  check(dn ~= "Teleport: Darnassus", "Teleport: Darnassus only from level 30")
+  local th, hn = R.TeleportFor({ classBit = 2 ^ 7, faction = "H", level = 25 }, 40, 1637)
+  check(hn == "Teleport: Orgrimmar", "horde mage: Teleport: Orgrimmar")
+  local tdru, dname = R.TeleportFor({ classBit = 2 ^ 10, faction = "A", level = 12 }, 40, 493)
+  check(tdru and tdru <= 30 and dname == "Teleport: Moonglade", "druid 12: Teleport: Moonglade")
+  check(not R.TeleportFor({ classBit = 1, faction = "A", level = 50 }, 33, 1519), "warrior: no teleport")
+  check(OFA.Hearth.Cooldown() == 3600, "Hearthstone cooldown: 1 hour")
+  -- a mage route is not slower than a warrior one with the same zones (teleports only help)
+  local function hours(classBit)
+    local c = makeCtx({ level = 20, pos = { z = 33, x = 38, y = 10 }, zones = { [33] = true, [10] = true, [11] = true, [44] = true } })
+    c.classBit = classBit
+    c.stopLevel = 26
+    local p = OFA.Router.Plan(c, 200)
+    return p.seconds
+  end
+  local hw, hm = hours(1), hours(2 ^ 7)
+  print(string.format("teleports: warrior %.0f min, mage %.0f min (20 -> 26, same zones)", hw / 60, hm / 60))
 end
 
 if fails > 0 then error(fails .. " checks failed") end

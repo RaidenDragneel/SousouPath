@@ -708,6 +708,22 @@ def scene(area, rnd):
         d.line([(0.33 * SW, g(0.5)), (0.33 * SW, g(0.66))], fill=hexc("#dff4ff", 200), width=2 * S)
         fog(im, 0.72, 1.0, "#f4f8ff", alpha=200)
         motes(im, rnd, "#ffffff", 22, maxy=0.7)
+    elif area == 16591:   # Riverglades: green glades, a wide river, a goblin port tower
+        sky(im, "#5a8ab8", "#e8f0d0")
+        ys = hills(im, rnd, 0.62, 0.06, "#4a7a4a")
+        forest(im, ys, rnd, "round", "#3a6a3a", 10, 16, 30)
+        water(im, 0.74, "#3a7aa8", rnd=rnd)
+        d = ImageDraw.Draw(im)
+        tower(d, 0.78 * SW, g(0.74), 34 * S, "#6a5a4a", "#a0503a", "#ffd27a")
+        hills(im, rnd, 0.9, 0.03, "#5a8a4a")
+    elif area == 616:   # Mount Hyjal: the World Tree above snowy peaks, green glow
+        sky(im, "#1e3a4a", "#9ac8b8")
+        mountains(im, rnd, 0.6, 0.22, "#3a5a5a", snow="#e8f4f4", snow_line=0.5)
+        d = ImageDraw.Draw(im)
+        big_tree(d, 0.5 * SW, g(0.66), 70 * S, "#4a3a2a", "#3a8a5a")
+        glow_band(im, 0.35, "#8aff9a", h=0.2, alpha=60)
+        ys = hills(im, rnd, 0.8, 0.04, "#2a4a3a")
+        forest(im, ys, rnd, "pine", "#1e3a2e", 12, 16, 28)
     elif area == 493:   # Moonglade: moonwell, night
         sky(im, "#0e1630", "#3a4e80")
         stars(im, rnd, 70)

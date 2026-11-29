@@ -8,6 +8,8 @@ local goal, detour, anchorParent
 local lastWaypointKey
 local acc = 0
 local ARRIVE_YD, SEARCH_YD, WALK_YD_S = 10, 35, 7
+local AREA_YD = 60          -- yards from the nearest spot of an area: you are in the area (the quest's map circle)
+local areaAt, areaIn, areaYd = 0, false, nil
 
 ---------------------------------------------------------------- position and direction
 local function zoneUi(z) local Z = OFA.Zones[z]; return Z and Z.ui end
@@ -177,11 +179,45 @@ function A.GetDetour() return detour end
 function A.NextSpot()
   if goal and goal.spots and #goal.spots > 1 then
     goal.spot = goal.spot % #goal.spots + 1
+    goal.manual = true                -- you asked for another spot: the arrow takes you there
     local sp = goal.spots[goal.spot]
     goal.x, goal.y = sp[1], sp[2]
     lastWaypointKey = nil
     A.SetGoal(goal)
   end
+end
+
+---------------------------------------------------------------- toward another zone: the transport to take
+-- The step is in a zone reached by boat / zeppelin / skycutter: the arrow first takes you to where you board it
+-- (Data/Transport.lua). Returns { z, x, y, mode, to, place } or nil, and the trip in words.
+local legMemo = {}
+function A.Leg(fromZ, toZ)
+  local key = fromZ .. ":" .. toZ
+  local m = legMemo[key]
+  if m ~= nil then return m.dep, m.words end
+  local dep, words
+  local j = OFA.Router.Journey(fromZ, toZ)
+  if j then
+    local parts = {}
+    for i, mode in ipairs(j.modes) do
+      local nextZ = j.zones[i + 1]
+      local Zn = OFA.Zones[nextZ]
+      if mode ~= "walk" then
+        parts[#parts + 1] = (OFA.Hints.MODE[mode] or mode) .. " to " .. (Zn and Zn.name or "?")
+        if not dep then
+          local D = OFA.Departures or {}
+          local here, there = D[fromZ .. ":" .. nextZ], D[j.zones[i] .. ":" .. nextZ]
+          local d, dz = here or there, here and fromZ or j.zones[i]
+          if d then dep = { z = dz, x = d[1], y = d[2], place = d[3], mode = mode, to = Zn and Zn.name or "?" } end
+        end
+      elseif i == 1 or #parts == 0 then
+        parts[#parts + 1] = "on foot to " .. (Zn and Zn.name or "?")
+      end
+    end
+    words = table.concat(parts, ", then ")
+  end
+  legMemo[key] = { dep = dep or false, words = words }
+  return dep, words
 end
 
 ---------------------------------------------------------------- update (30 times per second, few operations)
@@ -198,6 +234,41 @@ function A.Tick()
   end
   local rot, yd = direction(pos, ui, t)
   label:SetText(t.text or "")
+  -- step in another zone reached by a transport: first to where you board it
+  if t.z and t.z ~= pos.z and not detour then
+    local dep, words = A.Leg(pos.z, t.z)
+    if dep then
+      local mode = OFA.Hints.MODE[dep.mode] or dep.mode
+      local drot, dyd = direction(pos, ui, dep)
+      if dyd then
+        if dyd <= SEARCH_YD then
+          tex:Hide(); ring:Show()
+          dist:SetText("Take the " .. mode)
+          dist:SetTextColor(T.green[1], T.green[2], T.green[3])
+          sub:SetText("to " .. dep.to)
+          return
+        end
+        ring:Hide()
+        dist:SetTextColor(1, 1, 1)
+        dist:SetText(string.format("%d yd", dyd))
+        sub:SetText(mode:sub(1, 1):upper() .. mode:sub(2) .. " to " .. dep.to .. " (" .. dep.place .. ")")
+        if drot then
+          tex:Show(); tex:SetRotation(drot)
+          tex:SetVertexColor(0.55, 0.80, 1.00, 1)
+        else
+          tex:Hide()
+        end
+        return
+      end
+    end
+    if not yd then
+      tex:Hide(); ring:Hide()
+      dist:SetText("")
+      local Z = OFA.Zones[t.z]
+      sub:SetText(words and words ~= "" and words:sub(1, 1):upper() .. words:sub(2) or (Z and ("Go to " .. Z.name) or ""))
+      return
+    end
+  end
   if not yd then
     tex:Hide(); ring:Hide()
     dist:SetText("")
@@ -206,11 +277,31 @@ function A.Tick()
     return
   end
   local spots = (not detour) and t.spots
-  if yd <= ARRIVE_YD or (spots and yd <= SEARCH_YD) then
+  -- an area with several spots: you are "in it" when any spot is close, wherever you walk inside it (no "move
+  -- to the next spot" while you are in the circle). Outside, the arrow points to the nearest spot.
+  if spots and #spots > 0 and t.z == pos.z and not t.manual then
+    local now = GetTime and GetTime() or 0
+    if now - areaAt >= 0.5 then
+      areaAt = now
+      local bd, bp
+      for _, p in ipairs(spots) do
+        local d = OFA.Router.dist(pos, { z = t.z, x = p[1], y = p[2] })
+        if not bd or d < bd then bd, bp = d, p end
+      end
+      areaIn, areaYd = bd ~= nil and bd <= AREA_YD, bd
+      if bp and not areaIn and (bp[1] ~= t.x or bp[2] ~= t.y) then
+        t.x, t.y = bp[1], bp[2]
+        lastWaypointKey = nil
+        rot, yd = direction(pos, ui, t)
+      end
+    end
+    if areaIn then yd = 0 end
+  end
+  if yd and (yd <= ARRIVE_YD or (spots and yd <= SEARCH_YD)) then
     tex:Hide(); ring:Show()
     if spots then
       dist:SetText("Search here")
-      sub:SetText(#spots > 1 and "Click the arrow: next spot" or "")
+      sub:SetText(#spots > 1 and "You are in the area  \194\183  click: another spot" or "You are in the area")
     else
       dist:SetText("Arrived")
       sub:SetText("")

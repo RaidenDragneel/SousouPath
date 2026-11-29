@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.6
+## 1.0.7
 **Route**
 - The route is now built once and followed like a written guide. It is created when you choose your zones (the
   wizard spinner), saved per character, and in game each step ticks when the game confirms it, also if you do it
@@ -14,9 +14,48 @@
   done before a far trip when they yield almost as much. No more walking away and coming back for them.
 - Time to the next level comes from the route: it knows which turn-in levels you up and when you get there.
 - Second optimization pass: once the route is built, its stops (and whole excursions of up to 8 stops) are
-  reordered to cut the back and forth, keeping quest order, chains, levels and the quest log limit. Routes 1-60 are
-  13-17% shorter (e.g. Human ~164 h -> ~138 h, Orc ~148 h -> ~129 h, Skyborne ~170 h -> ~141 h). The wizard shows
-  "shortening the trips..." while it works; the game never freezes.
+  reordered to cut the back and forth, keeping quest order, chains, levels and the quest log limit (13-17% shorter
+  routes). The wizard shows "shortening the trips..." while it works; the game never freezes.
+- **Recommended path computed by the route builder**, not written by hand: for each race (Skyborne for both
+  factions) the whole 1-60 route was built with every zone of the faction it can use, and the zones that route
+  really uses are the recommended path (other races' starting zones left out). It is much faster than the old
+  hand-written paths: estimated 1-60 times, old path -> new path (realistic travel, see below): Human ~135 h ->
+  ~85 h, Orc ~132 h -> ~94 h, Night Elf druid ~127 h -> ~87 h, Undead warlock ~131 h -> ~99 h, Skyborne ~135 h ->
+  ~87 h. The path is longer (24-28 zones) but the route takes only the best quests of each zone. Example: a human
+  goes from Elwynn to Darkshore, Ashenvale and the Wetlands instead of Westfall. Since outdoor quests now win more
+  often, the route has fewer dungeon runs (they stay in when they are worth the time).
+- **Update from an older version**: once per character, the zones are reset to the new recommended path, the
+  route is rebuilt and the setup wizard opens to show it (you can change the zones there). Box style, positions
+  and the other options are kept. Characters at level 60 are not touched.
+- **Realistic travel**: flights only to zones you have already been to (where your completed quests were, plus
+  where you are); the route learns new flight points as it goes. Before, it could fly anywhere from level 1.
+  Each time you open a flight master's map, the flight points you really know are read and saved per character
+  (the game shows them only there): the next route build uses them. The wizard suggests going to the nearest flight
+  master first ("Show the way" points the arrow there) only when it is worth it: you probably know flights already
+  (level 15+, or quests done outside your starting zone) and the flight master is about 3 minutes away or less.
+  It confirms when the flights are read. When
+  you open a flight master later and it shows flights the route did not count on, the box shows "New flight
+  points: recalculate the route" (click to recalculate, x to dismiss).
+- **Travel network completed** with the official Forever routes: boats Menethil - Southshore - Auberdine and
+  Menethil - Theramore, zeppelin Undercity - Grom'gol, Steamwheedle Port (Tanaris) - Powderfuse Port (Riverglades),
+  Mount Hyjal on foot from Winterspring.
+- **Flight points in the route**: the first time the route goes into a zone with a flight master of your faction
+  whose flight point you don't know, it adds "Talk to <flight master> - Unlock the flight point" at the moment of
+  that visit with the smallest detour. The route counts on that flight point for the trips that follow; the step
+  ticks when you open the flight master's map. About 25 flight points over 1-60, ~15 minutes in all.
+- **Class teleports** in the travel times and in the box: mages use Teleport: Stormwind / Ironforge / Orgrimmar /
+  Undercity from level 20 and Darnassus / Thunder Bluff from level 30; druids from level 10 use Teleport: Moonglade
+  and the Nighthaven flight to their capital for any long trip (before: only for trips to Moonglade). When it beats
+  the trip, the box says "Teleport: Stormwind, then to Westfall".
+- **Hearthstone**: the route tells you to set your Hearthstone at an inn when it will come back there after a long
+  trip ("Set your Hearthstone here"), and to use it for that trip back ("Use your Hearthstone": the quest item button
+  shows the stone). It respects the 1-hour cooldown (if the server ever changes it, the real one is read from the
+  game the first time you use the stone) and is used only when it saves at least 3 minutes. Saves ~2-3 h on a 1-60 route. The steps tick by themselves
+  when the game says your home changed or you cast the stone.
+- **Full quest log**: when the log is full of quests that are no longer worth it (grey, or out of the way) the
+  route says which ones to abandon ("Quest log full: abandon ..."), instead of getting stuck. An abandoned quest is
+  not proposed again. Before, some careers (e.g. dwarf rogue) stopped at level 46 with the log full.
+- Fixed: during the route build, every plan after the first counted the quest log as it was at the start.
 - Quests one level above the usual limit join a group in their own area (they never start a trip): the quests of
   one place are done in one visit, not two.
 
@@ -33,10 +72,31 @@
 - No more stop counter and arrows (< 1 / 47 >) in the box header: the route is fixed and the box always shows the
   stop you are on. The whole route is in the window.
 
+**Markers and arrow**
+- Markers over the NPCs and mobs of the step you are on: a star over the NPC to talk to (quest giver, turn-in,
+  innkeeper, flight master) and a skull over the mobs to kill. They sit on the nameplates, so they show when you
+  are close; an NPC is marked only near the coordinates the route has for it (not a namesake elsewhere). Friendly
+  NPCs have no nameplates by default: while you are near the NPC of the step, out of combat, the friendly NPC
+  nameplates are turned on, and put back as they were when you walk away (also after a /reload). Switch
+  "Markers on NPCs and mobs" in the options (or `/sp marks off`) to turn it off.
+- Arrow toward a step in another zone reached by a transport: it now points to where you board it (e.g. the
+  High Order dock in Valanaar for the skycutter to Stormwind; Menethil, Auberdine, Rut'theran, Southshore,
+  Theramore, Ratchet, Booty Bay docks; Durotar, Tirisfal and Grom'gol zeppelin towers), "Take the skycutter" when you
+  are there. Before, on Zephras Isle and other separate maps it showed no arrow, only "Go to Darkshore". When no
+  point is known, it writes the whole trip ("skycutter to Stormwind City, then boat to Darkshore").
+- Arrow on an area with several spots (the quest's circle on the map): anywhere within 60 yards of one of its
+  spots is "Search here - You are in the area". Before, it kept telling you to walk to one spot while you were
+  already in the area. Outside the area it points to the nearest spot; a click still picks another spot.
+
 **Quest items**
 - New button next to the box to use the quest item of the step you are on (a net, a swatter, a totem...), without
   opening your bags. It appears only for items you have that really have a "Use:" effect; it changes only out of
   combat, as the game requires. Can be turned off in the options ("Quest item button").
+
+**Zones**
+- New zones: Riverglades (36-44, Powderfuse Port, reached by boat from Tanaris or on foot from Redridge, Burning
+  Steppes, Swamp of Sorrows and Badlands) and Mount Hyjal (55-60, from Winterspring), with their quests.
+- Innkeepers of Zephras Isle, Riverglades and Mount Hyjal in the services (nearby innkeeper, Hearthstone steps).
 
 **Dungeons**
 - Official level ranges for the Forever dungeons: Hall of Thanes 13-18, Ruins of Lordaeron 15-20, Excavation Site

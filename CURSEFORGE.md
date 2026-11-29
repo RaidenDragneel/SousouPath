@@ -1,17 +1,21 @@
 # SousouPath — leveling route for WoW: Forever
 
-**Pick the zones of your 1-60 path. SousouPath builds the fastest route (XP/hour) and updates it after every quest.**
+**Pick the zones of your 1-60 path. SousouPath builds the fastest route (XP/hour) once, checking what you have already done, and you follow it like a guide.**
 
 ## What it does
-- **Setup wizard** on the first login of each character: choose your zones, see the estimated hours to 60, the path zone by zone and the first steps.
+- **Setup wizard** on the first login of each character: choose your zones (or use the recommended path, computed by the route builder), see the estimated hours to 60, the path zone by zone and the first steps.
+- **A fixed route**, rebuilt only when needed (zones changed, a skipped stop, 3+ levels away from the plan, or the Recalculate button).
+- **Travel like in the game**: boats and zeppelins of Forever, flights only where you have been, flight points to unlock as steps of the route, mage and druid teleports, and the Hearthstone (set it at an inn, use it for the trip back).
 - **Next step box**: what to pick up, what to do, where to turn in. Grouped by NPC and by area, so it stays readable.
 - **Class quests and dungeons** are part of the route. Dungeons can be turned off if you level solo.
 - **Map and minimap pins** for quest givers, objective areas and turn-ins.
-- **Smart about your character**: works at any level, race and class. It respects reputation requirements, vendor items, the quest log limit (20) and quests already in your log. It stops at level 60.
+- **Arrow and markers**: an on-screen arrow to the step, a star over the NPC to talk to and a skull over the mobs to kill.
+- **Quest item button**: use the step's item without opening your bags.
+- **Smart about your character**: works at any level, race and class. It respects reputation requirements, vendor items, the quest log limit (20, and it tells you what to abandon when it is full) and quests already in your log. It stops at level 60.
 - **Three box styles**: Night, Classic, Glass. Switches in the options.
 
 ## Commands
-`/sp` window · `/sp wizard` setup again · `/sp style A|B|C` · `/sp dungeons on|off` · `/sp skip` / `/sp unskip`
+`/sp` window · `/sp wizard` setup again · `/sp style A|B|C` · `/sp dungeons on|off` · `/sp replan` · `/sp marks on|off` · `/sp skip` / `/sp unskip`
 
 ## Credits and license
 Quest, NPC and object data come from **Questie / QuestieDB** (https://github.com/Questie/QuestieDB), GPL-3.0.

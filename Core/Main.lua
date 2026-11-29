@@ -45,6 +45,71 @@ local function GetPlayerPos()
 end
 OFA.GetPlayerPos = GetPlayerPos
 
+-- flight points you know: the game tells it only on the flight master's map, so they are read there (each time you
+-- open it, for that continent) and saved per character. Until then the route guesses them from your quests.
+local function zoneOfTaxi(mapID, x, y, name)
+  if mapID and x and C_Map and C_Map.GetMapInfoAtPosition then
+    local info, guard = safe(C_Map.GetMapInfoAtPosition, mapID, x, y), 0
+    while type(info) == "table" and guard < 5 do                -- a sub-area: walk up to its zone
+      local z = OFA.uiToZone and OFA.uiToZone[info.mapID]
+      if z then return z end
+      info = info.parentMapID and C_Map.GetMapInfo and safe(C_Map.GetMapInfo, info.parentMapID) or nil
+      guard = guard + 1
+    end
+  end
+  -- "Sentinel Hill, Westfall": the zone is after the comma (sometimes shortened: "Redridge", "Stranglethorn")
+  local tail = name and name:match(",%s*(.-)%s*$")
+  if tail and tail ~= "" then
+    for z, Z in pairs(OFA.Zones) do
+      if Z.name == tail then return z end
+    end
+    for z, Z in pairs(OFA.Zones) do
+      if Z.name:sub(1, #tail) == tail or Z.name:find(tail, 1, true) then return z end
+    end
+  end
+  return nil
+end
+
+function OFA.ReadFlights()
+  local CDB = SousouPathCharDB
+  if not CDB then return 0 end
+  local found = {}
+  local mapID = GetTaxiMapID and safe(GetTaxiMapID)
+  local nodes = mapID and C_TaxiMap and C_TaxiMap.GetAllTaxiNodes and safe(C_TaxiMap.GetAllTaxiNodes, mapID)
+  if type(nodes) == "table" then
+    local unreachable = (Enum and Enum.FlightPathState and Enum.FlightPathState.Unreachable) or 2
+    for _, n in ipairs(nodes) do
+      if n.state ~= unreachable then
+        found[#found + 1] = zoneOfTaxi(mapID, n.position and n.position.x, n.position and n.position.y, n.name) or false
+      end
+    end
+  elseif NumTaxiNodes and TaxiNodeGetType and TaxiNodeName then
+    for i = 1, safe(NumTaxiNodes) or 0 do
+      local kind = safe(TaxiNodeGetType, i)
+      if kind == "CURRENT" or kind == "REACHABLE" then found[#found + 1] = zoneOfTaxi(nil, nil, nil, safe(TaxiNodeName, i)) or false end
+    end
+  else
+    return 0
+  end
+  CDB.flights = CDB.flights or {}
+  local new, newSet = 0, {}
+  for _, z in ipairs(found) do
+    if z and not CDB.flights[z] then CDB.flights[z] = true; new = new + 1; newSet[z] = true end
+  end
+  CDB.flightsRead = true
+  -- flights the route you follow did not count on: suggest a recalculation (once, until the route is rebuilt)
+  if new > 0 and OFA.Route and OFA.ctx then
+    local names = OFA.Route.NewFlights(OFA.ctx, newSet)
+    if #names > 0 then
+      OFA.flightsNew = OFA.flightsNew or {}
+      for _, n in ipairs(names) do OFA.flightsNew[#OFA.flightsNew + 1] = n end
+      say(string.format("new flight points the route did not count on: %s. Recalculate the route to use them (window button or /sp replan).",
+        table.concat(names, ", ")))
+    end
+  end
+  return new
+end
+
 local function GetCompleted()
   local set = {}
   if C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
@@ -113,7 +178,26 @@ function OFA.BuildContext()
   ctx.allowElite = DB.allowElite
   ctx.greenRange = safe(GetQuestGreenRange, "player")
   ctx.completed = GetCompleted()
+  -- zones you have been to (flight points you probably know): where your completed quests were, and where you are
+  ctx.known = {}
+  for id in pairs(ctx.completed) do
+    local q = OFA.Data.quests[id]
+    if q then
+      if q.P then ctx.known[q.P.z] = true end
+      if q.F then ctx.known[q.F.z] = true end
+    end
+  end
+  if ctx.pos then ctx.known[ctx.pos.z] = true end
+  for z in pairs((SousouPathCharDB and SousouPathCharDB.flights) or {}) do ctx.known[z] = true end    -- read at flight masters
+  -- Hearthstone: seconds until it is ready (the route builder uses it only after it sets the stone itself)
+  if GetItemCooldown then
+    local start, dur = safe(GetItemCooldown, OFA.Hearth and OFA.Hearth.ITEM or 6948)
+    if type(start) == "number" and type(dur) == "number" and start > 0 and dur > 0 and GetTime then
+      ctx.hearthReadyIn = math.max(0, start + dur - GetTime())
+    end
+  end
   ctx.active, ctx.xpOverride, ctx.unknown = GetActive()
+  ctx.dropped = OFA.Route and OFA.Route.Dropped(ctx) or nil
   ctx.rep, ctx.items = OFA.ReadReputation(), OFA.ReadMaterials()
   -- quest log slots: the limit of the game and how many are taken (quests outside the database count too)
   local maxq
@@ -265,6 +349,14 @@ end
 
 ---------------------------------------------------------------- slash
 local handlers = {}
+
+handlers.marks = function(arg)
+  arg = (arg or ""):lower()
+  local on
+  if arg == "on" then on = true elseif arg == "off" then on = false else on = SousouPathDB.marks == false end
+  if OFA.Marks then OFA.Marks.Toggle(on) else SousouPathDB.marks = on end
+  say("markers over the NPCs and mobs of the step: " .. (on and "on" or "off"))
+end
 
 handlers.dungeons = function(arg)
   arg = (arg or ""):lower()
@@ -514,6 +606,20 @@ function OFA.ApplyDefaults()
       if C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
     end
   end
+  -- 1.0.7: the recommended paths are computed by the route builder (the old ones were written by hand). Once per
+  -- character that already had zones: zones reset to the new path, route rebuilt, wizard shown again to see it.
+  -- Box style, positions and the other options stay as they are.
+  local CDB = SousouPathCharDB
+  if not CDB.paths107 then
+    CDB.paths107 = true
+    if CDB.zones and (UnitLevel("player") or 1) < (OFA.MAX_LEVEL or 60) then
+      DB.zones = OFA.ZonePicker.Path(OFA.RaceID(), OFA.PlayerFaction, UnitLevel("player"))
+      CDB.route = nil
+      DB.wizardDone = nil
+      say("1.0.7: new recommended path (computed by the route builder): your zones were reset to it and the route is "
+        .. "rebuilt. The setup wizard opens so you can check it or change it.")
+    end
+  end
   if not DB.zones then
     local raceID = OFA.RaceID()
     DB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
@@ -556,7 +662,7 @@ end
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
-frame:SetScript("OnEvent", function(self, event, arg1)
+frame:SetScript("OnEvent", function(self, event, arg1, ...)
   if event == "ADDON_LOADED" then
     if arg1 ~= ADDON then return end
     init()
@@ -578,9 +684,10 @@ frame:SetScript("OnEvent", function(self, event, arg1)
     end
     for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
       "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE",
-      "UPDATE_FACTION", "BAG_UPDATE_DELAYED" }) do
+      "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "UNIT_SPELLCAST_SUCCEEDED", "CHAT_MSG_SYSTEM", "TAXIMAP_OPENED" }) do
       self:RegisterEvent(e)
     end
+    OFA.bindLoc = GetBindLocation and safe(GetBindLocation) or nil
     OFA.OnXP()
     OFA.RequestRecompute(1.0)
     if not SousouPathDB.wizardDone then
@@ -596,6 +703,26 @@ frame:SetScript("OnEvent", function(self, event, arg1)
     -- recompute only if the materials some quests need changed (bags change all the time)
     local sig = matSignature(OFA.ReadMaterials())
     if sig ~= OFA.matSig then OFA.matSig = sig; OFA.RequestRecompute(1.0) end
+  elseif event == "TAXIMAP_OPENED" then
+    OFA.ReadFlights()               -- saved for the next route build (the route you follow does not change by itself)
+    if OFA.Wizard and OFA.Wizard.OnFlights then OFA.Wizard.OnFlights() end
+    if OFA.UI then OFA.UI.Refresh() end
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    local unit, spellID = arg1, select(2, ...)
+    if unit ~= "player" or spellID ~= 8690 then return end           -- 8690: Hearthstone
+    if OFA.ctx and OFA.Route.MarkTravel("hearth", OFA.ctx) then OFA.RequestRecompute(0.5) end
+    -- learn the real cooldown of the stone on this server
+    C_Timer.After(1.0, function()
+      local start, dur = safe(GetItemCooldown, 6948)
+      if type(dur) == "number" and dur > 60 then SousouPathDB.hearthCD = math.floor(dur + 0.5) end
+    end)
+  elseif event == "CHAT_MSG_SYSTEM" then
+    -- "<place> is now your home.": the bind point changed
+    local loc = GetBindLocation and safe(GetBindLocation) or nil
+    if loc and loc ~= OFA.bindLoc then
+      OFA.bindLoc = loc
+      if OFA.ctx and OFA.Route.MarkTravel("bind", OFA.ctx) then OFA.RequestRecompute(0.5) end
+    end
   elseif event == "UPDATE_FACTION" then
     local rep = OFA.ReadReputation()
     local t = {}

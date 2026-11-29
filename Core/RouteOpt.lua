@@ -137,6 +137,9 @@ local function valid(st, list, a, pre, P, T, Ob)
         turned[id] = true
         log = log - 1
         lv, xp = addXP(lv, xp, r[9] or 0)
+      elseif kind == "abandon" then
+        if P[id] and not (picked[id] or pickedBefore(id)) then return false end
+        log = log - 1
       elseif kind == "dungeon" then
         for _, d in ipairs(r[11] or {}) do
           if P[d] and not (picked[d] or pickedBefore(d)) then return false end
@@ -241,12 +244,4 @@ function O.Steps(st, origSteps)
     end
   end
   return out, t
-end
-
--- whole pass at once (tests, tools)
-function O.Run(steps, startLevel, startXP, logStart, logMax, maxOver)
-  local st = O.New(steps, startLevel, startXP, logStart, logMax, maxOver)
-  while not O.Step(st, 1000) do end
-  local out, secs = O.Steps(st, steps)
-  return out, secs, st
 end

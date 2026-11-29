@@ -50,8 +50,10 @@ function UB.Pick(stop, plan, ctx)
     if not a or a.complete then return nil end
     return UB.ItemFor(qid)
   end
+  local first = stop and stop.items and stop.items[1]
+  if first and first.kind == "hearth" and not first.done and itemCount(6948) > 0 then return 6948, nil end
   for _, it in ipairs((stop and stop.items) or {}) do
-    local id = try(it.q)
+    local id = it.kind ~= "abandon" and try(it.q)
     if id then return id, it.q end
   end
   for _, s in ipairs((plan and plan.steps) or {}) do
@@ -155,8 +157,6 @@ function UB.Update(stop, plan, ctx)
   if same and (not wanted or btn:IsShown()) then UB.Cooldown(); return end
   UB.Apply()
 end
-
-function UB.Current() return current end
 
 -- the box was moved: move the button with it (out of combat)
 function UB.Follow() UB.Apply() end

@@ -1,4 +1,4 @@
-# SousouPath v1.0.6 - leveling route for WoW: Forever
+# SousouPath v1.0.7 - leveling route for WoW: Forever
 
 Pick the zones you want to level in, from 1 to 60: SousouPath builds the best route (XP/time) **once**, saves it, and
 you follow it like a written guide. No modes: **class** quests and **dungeons** are part of the route by default, even
@@ -28,6 +28,14 @@ for a Skyborne) the wizard warns you: the trip is long and some quests there are
   **Recalculate route** (window) / `/sp replan`. Quests unlocked by reputation and dungeon chains are already in it.
 - **Second optimization pass**: when the route is built, its stops and whole excursions are reordered to cut the
   back and forth (quest order, chains, levels and the quest log limit are kept). Routes are 13-17% shorter.
+- **Recommended path**: computed with the route builder (tools/make_paths.py): the zones a whole 1-60 route really
+  uses when it may pick any zone of your faction. Estimated 1-60: ~85-99 h depending on race and class.
+- **Flight points**: on the first visit of a zone with a flight master you don't know, "Unlock the flight point"
+  is a step of the route (where it costs the smallest detour).
+- **Class teleports**: mages (capitals from level 20, Darnassus / Thunder Bluff from 30) and druids (Moonglade from
+  10) are routed through their teleports when faster; the box says which one to cast.
+- **Hearthstone**: "Set your Hearthstone here" at an inn the route comes back to after a long trip, "Use your
+  Hearthstone" for the trip back (the quest item button shows the stone). Cooldown respected (read from the game).
 - **Clear the area before leaving**: quests offered where you stand are picked up at once, and the quests near you
   are done before a far trip when they yield almost as much (no walking away and coming back).
 - **Hubs**: at a place with many quests it picks them **all up together**, then does the objectives in the
@@ -41,7 +49,12 @@ for a Skyborne) the wizard warns you: the trip is long and some quests there are
 - **Finish where you are**: it stays in a zone as long as what is left there yields at least 45% of the best bundle
   elsewhere; turn-ins in other zones are held back and done when you pass by; a zone with 1-2 quests counts less
   than a rich one; a dungeon is a single trip with all its quests.
-- Travel: mount from level 40 (+60%), jumps between zones capped by flight paths. **Expands zones by itself** when
+- Travel: mount from level 40 (+60%), boats and zeppelins of Forever, flights only to zones you have already been
+  to (the route learns them as it goes). The flight points you really know are read when you open a flight
+  master's map and saved per character; until then they are guessed from your completed quests. The wizard
+  suggests visiting the nearest flight master first when you probably know flights (level 15+ or quests outside
+  your starting zone) and it is close; later, flights the route did not count on show a
+  "recalculate" line in the box. **Expands zones by itself** when
   the chosen ones run out or yield too little (your selection is not changed).
 - It never suggests quests that are too high (max level + 2), quests of another faction/race/class, events,
   professions, raids.
@@ -49,8 +62,8 @@ for a Skyborne) the wizard warns you: the trip is long and some quests there are
   reputation you earn on the way, so a quest that unlocks later in the route is added at the right moment.
 - **Items from vendors** ("Dry Times" drinks, thread...): the objective becomes `Buy ...` and points to the vendor.
 - **Quest log**: the route never fills the log beyond the game limit (20), counting the quests already there (also old
-  ones and quests outside the database). Old grey quests the route does not use are left alone, never chased; when the
-  log is almost full the box shows `Quest log 19/20` with the old quests you can abandon.
+  ones and quests outside the database). When the log is full of quests no longer worth it (grey or out of the way),
+  the route says which ones to abandon (`Quest log full: abandon ...`) and does not propose them again.
 - **Materials** (crafted items, auction house, fishing, e.g. Hillman's Cloak, potions): the quest is planned only if
   you already have the item (bags or bank); the route updates when you get it.
 - **At level 60 the addon turns off**: that is not its purpose.
@@ -62,21 +75,25 @@ Three styles, chosen in Options (window `/sp` > Options, or Options > AddOns > S
 (see-through card, big names, a thin progress bar under each objective). Only the look changes, not the content.
 
 The box shows **one step at a time**, like a guide: one NPC, or one area with its objectives, or one dungeon.
-- **Header**: zone and levels (click = collapse/expand), **`< 3 / 18 >`** to browse the steps, **...** = menu.
+- **Header**: zone and levels (click = collapse/expand), **...** = menu. The box always shows the stop you are on.
 - **Step**: one line per action with a checkbox: `Talk to <NPC>` (distance) then `Turn in "..."` / `Accept "..."`;
   or `Kill <mob> 3/10` / `Collect <item> 0/12` with the log counters, the quest name and the distance below.
   Quest names use Blizzard difficulty colors; the current action has the gold bar.
 - **Dungeon**: `Enter The Deadmines` (distance to the entrance), then the objectives of its quests with the log
   counters (max 5 lines, the rest as "+N more"); quests not picked up yet show "Pick up ... first".
 - **Travel**: if the step is in another zone, one line (`Travel to Westfall (boat) ~6m`).
-- **Next**: the next step, one dim line.
+- **Later on the route**: the quests already in your log, with their next objective and counter.
+- **Inn and Hearthstone**: `Talk to <innkeeper>` / `Set your Hearthstone here`, or `Use your Hearthstone`.
 - **Pace**: XP/hour **measured** in the session (`~` = estimate in the first minutes), time to the next level, level bar.
 - **... menu**: Skip this step, Mark it on the map, Show nearby objectives (off by default), **nearby services**
   (vendor, repair, innkeeper, flight master, class trainer, bank, mailbox, auction house, stable master: the arrow
   takes you there and then back to the guide), Open the route, Options, Hide.
+- **Markers**: a star over the NPC of the step and a skull over the mobs to kill, on their nameplates when you are
+  close (friendly NPC nameplates are turned on only near the NPC of the step, then put back). Switch "Markers on NPCs
+  and mobs" in the options, or `/sp marks off`.
 - **Arrow** detached from the box: distance, action, time on foot; also towards other zones on the same continent.
-  Near the target it becomes a ring: **Arrived**, or **Search here** for areas with several spots (click on the
-  arrow = next spot).
+  Near the target it becomes a ring: **Arrived**, or **Search here** anywhere inside an area with several spots
+  (within 60 yards of any of them; click on the arrow = another spot).
 - **Shift on a quest name**: where to go (NPC, mob and item areas, turn-in).
 - **Map**: the route is drawn as a dashed line through the next steps.
 

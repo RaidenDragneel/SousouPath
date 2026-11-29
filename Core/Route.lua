@@ -52,8 +52,9 @@ function Rt.Store(st, sig)
   table.sort(added)
   SousouPathCharDB.route = {
     v = 1, sig = sig or Rt.Signature(), steps = st.steps, level = st.startLevel, toLevel = st.ctx.level,
-    hours = st.seconds / 3600, added = added,
+    hours = st.seconds / 3600, added = added, known = st.known0,
   }
+  OFA.flightsNew = nil
 end
 
 function Rt.Clear() if SousouPathCharDB then SousouPathCharDB.route = nil end end
@@ -71,6 +72,16 @@ end
 local function expand(r)
   local kind = r[1]
   local s = { kind = kind, q = r[2], z = r[3], x = r[4], y = r[5], lvl = r[6], b = r[7], t = r[8], xp = r[9] }
+  if kind == "bind" or kind == "hearth" then
+    s.inn = r[10]
+    s.name = kind == "bind" and "Set your Hearthstone" or "Use your Hearthstone"
+    s.who = kind == "bind" and r[10] or nil
+    return s
+  end
+  if kind == "flight" then
+    s.who, s.name = r[10], "Unlock the flight point"
+    return s
+  end
   if kind == "dungeon" then
     local d = OFA.DungeonById and OFA.DungeonById[r[10]]
     s.inst, s.quests, s.name = r[10], r[11] or {}, d and d.name or r[10]
@@ -81,18 +92,24 @@ local function expand(r)
   s.name, s.qlvl = q.name, q.lvl
   if kind == "pickup" then s.who, s.turn = q.s and q.s.n, q.f and q.f.n
   elseif kind == "turnin" then s.who = q.f and q.f.n
+  elseif kind == "abandon" then -- nothing else: you drop it from the log
   else s.what, s.turn, s.noCoords = objectiveSummary(q), q.f and q.f.n, (q.O == nil) or nil end
   return s
 end
 
+local TRAVEL = { bind = true, hearth = true, flight = true }
+Rt.TRAVEL = TRAVEL
+
 local function recordDone(r, ctx)
   local kind, id = r[1], r[2]
+  if TRAVEL[kind] then return false end
   if kind == "pickup" then return (ctx.active[id] or ctx.completed[id]) and true or false end
   if kind == "objective" then
     local a = ctx.active[id]
     return ctx.completed[id] or (a and a.complete) or false
   end
   if kind == "turnin" then return ctx.completed[id] and true or false end
+  if kind == "abandon" then return not ctx.active[id] end
   for _, qid in ipairs(r[11] or {}) do
     local a = ctx.active[qid]
     if not (ctx.completed[qid] or (a and a.complete)) then return false end
@@ -111,8 +128,17 @@ function Rt.View(ctx, route, limit)
   local tBase, first, lastT
   local prevT = 0
   local pendingPick, pendingObj = {}, {}
+  -- bind / hearth: done once you did it (route.travelDone) or once the next quest step after it is done
+  local travelDone, nextDone = route.travelDone or {}, false
+  local flights = (SousouPathCharDB and SousouPathCharDB.flights) or {}
+  local passed = {}
+  for i = #route.steps, 1, -1 do
+    local r = route.steps[i]
+    if TRAVEL[r[1]] then passed[i] = travelDone[i] or nextDone or (r[1] == "flight" and flights[r[3]]) or false
+    else nextDone = recordDone(r, ctx) end
+  end
   for i, r in ipairs(route.steps) do
-    if recordDone(r, ctx) or ctx.ignored[r[2]] then
+    if passed[i] or (not TRAVEL[r[1]] and (recordDone(r, ctx) or (r[2] and ctx.ignored[r[2]]))) then
       prevT = r[8] or prevT
     else
       local list = { r }
@@ -135,6 +161,7 @@ function Rt.View(ctx, route, limit)
       for _, rr in ipairs(list) do
       local s = expand(rr)
       if s then
+        s.rec = i
         if not first then first = i; tBase = prevT end
         if #plan.steps < limit then
           plan.steps[#plan.steps + 1] = s
@@ -157,6 +184,51 @@ function Rt.View(ctx, route, limit)
   plan.routeTo = route.toLevel
   plan.added = route.added
   return plan
+end
+
+-- flight points just read at a flight master that the route did not count on (it guessed them as unknown, and they
+-- are not in a zone it already went through): worth a recalculation. Returns their zone names.
+function Rt.NewFlights(ctx, zones)
+  local route = Rt.Get()
+  if not (route and route.known) then return {} end
+  local passed = {}
+  for _, r in ipairs(route.steps) do
+    if not recordDone(r, ctx) then break end
+    passed[r[3]] = true
+  end
+  -- the route unlocks these itself ("Unlock the flight point" steps) and counts on them from there
+  for _, r in ipairs(route.steps) do if r[1] == "flight" then passed[r[3]] = true end end
+  local out = {}
+  for z in pairs(zones or {}) do
+    if not route.known[z] and not passed[z] and OFA.Zones[z] then out[#out + 1] = OFA.Zones[z].name end
+  end
+  table.sort(out)
+  return out
+end
+
+-- quests the route abandons (full log) and that are not in your log any more: not planned again
+function Rt.Dropped(ctx, route)
+  route = route or Rt.Get()
+  local out = {}
+  for _, r in ipairs((route and route.steps) or {}) do
+    if r[1] == "abandon" and not ctx.active[r[2]] then out[r[2]] = true end
+  end
+  return out
+end
+
+-- you set / used your Hearthstone: tick the bind / hearth step that is next on the route
+function Rt.MarkTravel(kind, ctx)
+  local route = Rt.Get()
+  if not (route and ctx) then return false end
+  local v = Rt.View(ctx, route, 6)
+  for _, s in ipairs((v and v.steps) or {}) do
+    if s.kind == kind and s.rec then
+      route.travelDone = route.travelDone or {}
+      route.travelDone[s.rec] = true
+      return true
+    end
+  end
+  return false
 end
 
 ---------------------------------------------------------------- when to rebuild

@@ -8,6 +8,11 @@ lua = LuaRuntime(unpack_returned_tuples=True)
 lua.execute(open(os.path.join(root, "tests", "wow_stub.lua"), encoding="utf-8").read())
 g = lua.globals()
 lua.execute("OFA_NS = {}")
+# globals the addon may create (saved variables, its namespace, frames by name, slash command): anything else is a leak
+lua.execute("""
+STUB_GLOBALS = {}
+for k in pairs(_G) do STUB_GLOBALS[k] = true end
+""")
 files = [l.strip().replace("\\", "/") for l in open(os.path.join(root, "SousouPath.toc"), encoding="utf-8")
          if l.strip() and not l.startswith("#")]
 loader = lua.eval("function(path, ns) local fn = assert(loadfile(path)); fn('SousouPath', ns) end")
@@ -71,9 +76,9 @@ run("wizard", """
 local W = SousouPath.Wizard
 local Path = SousouPath.ZonePicker.Path
 local h = Path(1, 'A')
-assert(h[12] and h[40] and h[44] and not h[14] and not h[1], 'human path: Elwynn, Westfall, Redridge; no Durotar or Dun Morogh')
+assert(h[12] and h[44] and not h[14] and not h[1] and not h[141], 'human path: Elwynn, Redridge; no Durotar, Dun Morogh or Teldrassil')
 local d = Path(3, 'A')
-assert(d[1] and d[38] and not d[12], 'dwarf path: Dun Morogh, Loch Modan')
+assert(d[1] and not d[12] and not d[141], 'dwarf path: Dun Morogh, no other starts')
 local o = Path(2, 'H')
 assert(o[14] and o[17] and not o[12], 'orc path: Durotar, Barrens')
 local n = Path(4, 'A')
@@ -100,21 +105,23 @@ for _, noId in ipairs({ false, true }) do
   end
 end
 STATE.noRaceId = nil
--- a night elf at level 8: the curated path (13 zones), not every Alliance zone (33)
+-- a night elf at level 8: the computed path (the zones its route uses), not every Alliance zone
 STATE.race = 4
 local n = cnt(OFA.ZonePicker.Path(OFA.RaceID(), 'A', 8))
-assert(n > 5 and n < 20, 'night elf recommended path should be the curated one, got ' .. n .. ' zones')
+local all = 0
+for _, z in ipairs(OFA.ZoneList('A')) do all = all + 1 end
+assert(n > 10 and n < all, 'night elf recommended path should be the computed one, got ' .. n .. ' of ' .. all .. ' zones')
 assert(OFA.RaceBit(OFA.RaceID(), 'A') == 2 ^ 3, 'night elf race bit')
 -- unknown token (new Forever race): falls back, no error
 STATE.raceToken = 'Skyborne'
 assert(OFA.RaceID() == 95, 'skyborne race id: ' .. tostring(OFA.RaceID()))
 local function inList(a) for _, z in ipairs(OFA.ZoneList('A')) do if z.area == a then return true end end end
 assert(inList(16593), 'Zephras Isle offered to a skyborne')
--- a new Forever race gets its faction's classic path, not every zone
+-- Skyborne: its computed path, per faction (Zephras Isle, no other race's starting zone)
 local sa = OFA.ZonePicker.Path(OFA.RaceID(), 'A', 8)
-assert(cnt(sa) > 5 and cnt(sa) < 20 and sa[16593] and sa[40] and not sa[12] and not sa[141], 'skyborne alliance path: ' .. cnt(sa) .. ' zones')
+assert(cnt(sa) > 10 and sa[16593] and sa[148] and not sa[12] and not sa[141], 'skyborne alliance path: ' .. cnt(sa) .. ' zones')
 local sh = OFA.ZonePicker.Path(OFA.RaceID(), 'H', 8)
-assert(cnt(sh) > 5 and cnt(sh) < 20 and sh[16593] and sh[17] and not sh[14], 'skyborne horde path: ' .. cnt(sh) .. ' zones')
+assert(cnt(sh) > 10 and sh[16593] and sh[17] and not sh[14] and not sh[148], 'skyborne horde path: ' .. cnt(sh) .. ' zones')
 STATE.raceToken = nil; STATE.race = 1
 assert(not inList(16593), 'Zephras Isle must not be offered to a human')
 STATE.raceToken, STATE.race = nil, 1
@@ -469,15 +476,15 @@ assert(OFA_NS.ZoneBand(OFA_NS.Zones[331]) == 2, 'Ashenvale in the 20-30 band')
 assert(b.collapsed[2] and b.collapsed[3] and b.collapsed[4], 'the other groups must be collapsed')
 assert(b.banners[12], 'Elwynn banner missing')
 assert(not b.banners[10] or not b.banners[10].shown, 'Duskwood (group 20-30, collapsed) must be hidden')
--- the recommended 1-60 path is already selected (human: Elwynn, Westfall, ...); several zones can be removed/re-added
-assert(W.Choice().zones[12] and W.Choice().zones[40] and W.Choice().zones[10], 'recommended path not preselected')
-local elw, wf = b.banners[12], b.banners[40]
-assert(elw and wf, 'Elwynn/Westfall banners missing')
+-- the recommended 1-60 path is already selected (human: Elwynn, Redridge, ...); several zones can be removed/re-added
+assert(W.Choice().zones[12] and W.Choice().zones[44] and W.Choice().zones[11], 'recommended path not preselected')
+local elw, wf = b.banners[12], b.banners[148]
+assert(elw and wf, 'Elwynn/Darkshore banners missing')
 elw.scripts.OnClick(elw)
 wf.scripts.OnClick(wf)
-assert(not W.Choice().zones[12] and not W.Choice().zones[40], 'multiple deselection failed')
+assert(not W.Choice().zones[12] and not W.Choice().zones[148], 'multiple deselection failed')
 wf.scripts.OnClick(wf)
-assert(W.Choice().zones[40], 'Westfall not reselected')
+assert(W.Choice().zones[148], 'Darkshore not reselected')
 -- open the 20-30 group
 local h2 = b.headers[2]
 h2.scripts.OnClick(h2)
@@ -495,7 +502,7 @@ assert(b.collapsed[2], 'accordion not collapsed again')
 local vp = b.frame
 vp.scripts.OnMouseWheel(vp, -1); vp.scripts.OnMouseWheel(vp, 1)
 W.Finish()
-assert(SousouPathDB.zones[40], 'zones not applied by the wizard')
+assert(SousouPathDB.zones[148] and not SousouPathDB.zones[12], 'zones not applied by the wizard')
 assert(SousouPathDB.dungeons == true, 'dungeons must be on by default')
 """)
 run("window: Stops and By zone views", """
@@ -566,7 +573,7 @@ Rt.building = nil
 OFA.Recompute()
 assert(Rt.Get() == route and not Rt.building, 'after reload the saved route is used')
 -- zones changed -> rebuild
-SlashCmdList.SOUSOUPATH('zone add loch modan')
+SlashCmdList.SOUSOUPATH('zone add westfall')
 assert(Rt.building, 'changing zones must rebuild the route')
 Rt.Finish(); OFA.Recompute()
 local route2 = Rt.Get()
@@ -703,6 +710,293 @@ OFA.Data.useItems[7] = nil; STATE.items = {}; STATE.useSpell = {}
 STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
 FIRE('QUEST_LOG_UPDATE'); OFA.Recompute()
 """)
+run("hearthstone: set it at the inn, use it for the trip back", """
+local OFA, Rt, UB = SousouPath, SousouPath.Route, SousouPath.UseItem
+STATE.level = 2; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+STATE.completed = {[783] = true}
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
+STATE.objectives = {[7] = {{text = 'Kobold Vermin slain: 3/10', type = 'monster', finished = false, numFulfilled = 3, numRequired = 10}}}
+STATE.items = { [6948] = 1 }; STATE.useSpell = { [6948] = 'Hearthstone' }
+local bindLoc = 'Northshire'
+GetBindLocation = function() return bindLoc end
+SousouPathDB.wizardDone = true
+local q = OFA.Data.quests[7]
+local inn = { z = 12, x = 43.77, y = 65.80 }
+SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 1, toLevel = 3, hours = 1, added = {}, steps = {
+  { 'pickup', 7, q.P.z, q.P.x, q.P.y, 1, 1, 10 },
+  { 'bind', nil, inn.z, inn.x, inn.y, 2, 1, 60, nil, 'Innkeeper Farley' },
+  { 'objective', 7, (q.O or q.P).z, (q.O or q.P).x, (q.O or q.P).y, 2, 1, 600 },
+  { 'hearth', nil, inn.z, inn.x, inn.y, 2, 1, 900, nil, 'Innkeeper Farley' },
+  { 'turnin', 7, q.F.z, q.F.x, q.F.y, 2, 1, 1000, 450 },
+} }
+Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+local function clean() return OFA.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '') end
+assert(not Rt.building, 'a valid route with inn steps must not be rebuilt')
+assert(OFA.plan.steps[1].kind == 'bind', 'next step: set the stone, got ' .. tostring(OFA.plan.steps[1].kind))
+local t = clean()
+assert(t:find('Set your Hearthstone here') and t:find('Innkeeper Farley'), 'box: set the stone at the inn: ' .. t)
+-- the game says the bind point changed -> the step ticks
+bindLoc = 'Goldshire'
+FIRE('CHAT_MSG_SYSTEM', 'Goldshire is now your home.'); OFA.Recompute()
+assert(Rt.Get().travelDone and Rt.Get().travelDone[2], 'bind step marked done')
+assert(OFA.plan.steps[1].kind == 'objective', 'after the bind: the objective')
+-- objective done -> next: use the stone (button shows the hearthstone, no walking arrow)
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = true}}; STATE.objectives = {}
+FIRE('QUEST_LOG_UPDATE'); OFA.Guide.snap = nil; OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'hearth', 'next step: hearth, got ' .. tostring(OFA.plan.steps[1].kind))
+t = clean()
+assert(t:find('Use your Hearthstone'), 'box: use the stone: ' .. t)
+assert(UB.frame:IsShown() and UB.frame:GetAttribute('item') == 'item:6948', 'button: the hearthstone')
+-- cast it -> ticked, next: the turn-in
+FIRE('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-1', 8690); OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'turnin', 'after the hearth: turn in')
+-- the route window lists the inn steps with their verbs
+SousouPathCharDB.route.travelDone = nil
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
+FIRE('QUEST_LOG_UPDATE'); OFA.Recompute()
+SousouPath.Window.Toggle('route'); if not SousouPathWindow.shown then SousouPath.Window.Toggle('route') end
+SousouPath.Window.Refresh()
+GetBindLocation = nil
+STATE.items = {}; STATE.useSpell = {}
+STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
+SousouPathCharDB.route = nil
+FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("full quest log: the route says which quest to abandon", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+STATE.completed = {[783] = true}
+STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
+STATE.objectives = {}
+SousouPathDB.wizardDone = true
+local q = OFA.Data.quests[7]
+SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 1, toLevel = 3, hours = 1, added = {}, steps = {
+  { 'pickup', 7, q.P.z, q.P.x, q.P.y, 3, 1, 10 },
+  { 'abandon', 7, 12, 48, 42, 3, 2, 20 },
+  { 'pickup', 33, q.P.z, q.P.x, q.P.y, 3, 3, 40 },
+} }
+Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'abandon', 'next step: abandon, got ' .. tostring(OFA.plan.steps[1].kind))
+local t = OFA.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t:find('Quest log full') and t:find('Abandon'), 'box: abandon: ' .. t)
+-- abandoned: the step goes, and the quest is not planned again
+STATE.log = {}
+FIRE('QUEST_REMOVED'); OFA.Recompute()
+assert(OFA.plan.steps[1].kind ~= 'abandon', 'abandon step done once the quest left the log')
+assert(OFA.ctx.dropped[7], 'abandoned quest remembered')
+SousouPathCharDB.route = nil
+STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("known flight points: read at the flight master, used by the route", """
+local OFA = SousouPath
+SousouPathCharDB.flights = nil; SousouPathCharDB.flightsRead = nil
+GetTaxiMapID = function() return 1415 end
+C_TaxiMap = { GetAllTaxiNodes = function() return {
+  { name = 'Sentinel Hill, Westfall', state = 1, position = { x = 0.40, y = 0.70 } },
+  { name = 'Lakeshire, Redridge', state = 1, position = { x = 0.50, y = 0.72 } },
+  { name = 'Booty Bay, Stranglethorn', state = 2, position = { x = 0.45, y = 0.90 } },
+} end }
+local oldAt = C_Map.GetMapInfoAtPosition
+C_Map.GetMapInfoAtPosition = nil          -- the name after the comma is enough
+FIRE('TAXIMAP_OPENED')
+local f = SousouPathCharDB.flights or {}
+assert(SousouPathCharDB.flightsRead and f[40] and f[44] and not f[33], 'flights read: Westfall and Redridge known, Booty Bay not')
+-- by map position, when the game gives it
+C_Map.GetMapInfoAtPosition = function(m, x, y) if y > 0.85 then return { mapID = 1434 } end return { mapID = 1436 } end
+C_TaxiMap.GetAllTaxiNodes = function() return { { name = 'Booty Bay', state = 1, position = { x = 0.45, y = 0.90 } } } end
+FIRE('TAXIMAP_OPENED')
+assert(SousouPathCharDB.flights[33], 'flight by map position: Stranglethorn')
+local ctx = OFA.BuildContext()
+assert(ctx.known[40] and ctx.known[33], 'the route knows the flights read')
+-- reminder: a flight the route you follow did not count on -> one line in the box; click = recalculate
+STATE.level = 12; STATE.completed = {[783] = true}; STATE.log = {}
+SousouPathDB.wizardDone = true
+SousouPathCharDB.route = nil; OFA.Route.building = nil; OFA.Recompute(); OFA.Route.Finish(); OFA.Recompute()
+local route = OFA.Route.Get()
+assert(route and route.known, 'the route remembers the flights it counted on')
+route.known[1] = nil
+C_TaxiMap.GetAllTaxiNodes = function() return { { name = 'Kharanos, Dun Morogh', state = 1, position = { x = 0.4, y = 0.5 } } } end
+C_Map.GetMapInfoAtPosition = nil
+FIRE('TAXIMAP_OPENED')
+assert(OFA.flightsNew and OFA.flightsNew[1] == 'Dun Morogh', 'reminder for a flight the route did not count on')
+local t = OFA.UI.VisibleText()
+assert(t:find('New flight points'), 'reminder in the box: ' .. t)
+local row
+for _, fr in ipairs(frames) do if fr.click then row = fr end end
+assert(row, 'clickable reminder row')
+row.scripts.OnClick(row)
+assert(OFA.Route.building and not OFA.flightsNew, 'click: the route is recalculated')
+OFA.Route.Finish(); OFA.Recompute()
+-- the wizard banner: only when you probably know flights and the flight master is close
+SousouPathCharDB.flightsRead = nil
+STATE.level = 5; STATE.completed = {[783] = true}
+assert(not OFA.Wizard.FlightsWorthIt(), 'a level 5 in its starting zone: no flight master banner')
+STATE.level = 20
+local fmOld = OFA.Services.flight
+OFA.Services.flight = { { 12, 47, 43, 'Test Flightmaster', 'A' } }
+assert(OFA.Wizard.FlightsWorthIt(), 'level 20 near a flight master: banner')
+OFA.Services.flight = { { 1, 50, 50, 'Far Flightmaster', 'A' } }
+assert(not OFA.Wizard.FlightsWorthIt(), 'flight master far away: no banner')
+OFA.Services.flight = { { 12, 47, 43, 'Test Flightmaster', 'A' } }
+OFA.Wizard.Open(); OFA.Wizard.Go(1)
+local fb = false
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' and fr.text:find('nearest flight master') then fb = true end end
+assert(fb, 'wizard banner: go to the nearest flight master')
+FIRE('TAXIMAP_OPENED')
+fb = false
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' and fr.text:find('Flight points read') then fb = true end end
+assert(fb, 'wizard banner after reading the flights')
+SousouPathWizard:Hide()
+OFA.Services.flight = fmOld
+C_Map.GetMapInfoAtPosition = oldAt; GetTaxiMapID = nil; C_TaxiMap = nil
+SousouPathCharDB.flights = nil; SousouPathCharDB.flightsRead = nil
+""")
+
+run("flight point step on the first visit of a zone", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 12; STATE.mapID = 1436; STATE.x = 0.56; STATE.y = 0.52
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+SousouPathCharDB.flights = nil
+local q = OFA.Data.quests[7]
+SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 12, toLevel = 13, hours = 1, added = {}, known = {}, steps = {
+  { 'flight', nil, 40, 56.55, 52.64, 12, 1, 30, nil, 'Thor' },
+  { 'pickup', 7, q.P.z, q.P.x, q.P.y, 12, 2, 100 },
+} }
+Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'flight', 'next step: unlock the flight point')
+local t = OFA.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t:find('Unlock the flight point') and t:find('Thor'), 'box: flight point: ' .. t)
+-- talking to him opens the flight map: the point is read, the step is done
+GetTaxiMapID = function() return 1415 end
+C_TaxiMap = { GetAllTaxiNodes = function() return { { name = 'Sentinel Hill, Westfall', state = 0, position = { x = 0.4, y = 0.7 } } } end }
+local oldAt = C_Map.GetMapInfoAtPosition; C_Map.GetMapInfoAtPosition = nil
+FIRE('TAXIMAP_OPENED'); OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'pickup', 'flight point unlocked: next step')
+C_Map.GetMapInfoAtPosition = oldAt; GetTaxiMapID = nil; C_TaxiMap = nil
+SousouPathCharDB.flights = nil; SousouPathCharDB.flightsRead = nil; SousouPathCharDB.route = nil; OFA.flightsNew = nil
+STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+""")
+
+run("markers over the step NPC and mobs; arrow: in the area means search here", """
+local OFA = SousouPath
+STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathCharDB.route = nil; OFA.Route.building = nil
+local cvars = { nameplateShowFriendlyNPCs = '0' }
+local oldGetCVar, oldUnitName = GetCVar, UnitName
+GetCVar = function(k) return cvars[k] end
+SetCVar = function(k, v) cvars[k] = v end
+local units = {}
+local plates = {}
+UnitName = function(u) return units[u] or (u == 'player' and 'Me') or nil end
+UnitCanAttack = function(_, u) return u == 'nameplate2' end
+C_NamePlate = {
+  GetNamePlateForUnit = function(u) plates[u] = plates[u] or CreateFrame('Frame'); plates[u].namePlateUnitToken = u; return plates[u] end,
+  GetNamePlates = function() local o = {} for _, p in pairs(plates) do o[#o + 1] = p end return o end,
+}
+OFA.Recompute(); OFA.Route.Finish(); OFA.Recompute(); OFA.Guide.snap = nil; SousouPath.UI.Refresh()
+local st = OFA.Guide.Shown()
+assert(st, 'a stop shown')
+local it = st.items[1]
+local q = OFA.Data.quests[it.q]
+local who = (it.kind == 'pickup' and q.s and q.s.n) or (q.f and q.f.n)
+local p = it.kind == 'pickup' and q.P or q.F
+-- standing next to the NPC of the step
+STATE.mapID = OFA.Zones[p.z].ui; STATE.x = p.x / 100; STATE.y = p.y / 100
+OFA.Marks.Update()
+assert(cvars.nameplateShowFriendlyNPCs == '1', 'near the NPC of the step: friendly NPC nameplates on')
+units.nameplate1 = who
+FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate1')
+assert(plates.nameplate1.sousouMark and plates.nameplate1.sousouMark:IsShown(), 'star over the NPC of the step: ' .. tostring(who))
+units.nameplate3 = 'Somebody Else'
+FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate3')
+assert(not plates.nameplate3.sousouMark, 'no mark over other NPCs')
+-- walking away: the user's setting comes back
+STATE.mapID = 1429; STATE.x = 0.10; STATE.y = 0.10
+OFA.Marks.Update()
+assert(cvars.nameplateShowFriendlyNPCs == '0', 'away from the NPC: friendly nameplates as they were')
+-- the switch in the options turns them off (and back on)
+SousouPath.Window.Toggle('options'); if not SousouPathWindow.shown then SousouPath.Window.Toggle('options') end
+SousouPath.Window.Refresh()
+local sw
+for _, fr in ipairs(frames) do if fr.label and fr.label.text == 'Markers on NPCs and mobs' then sw = fr end end
+assert(sw, 'markers switch in the options')
+-- off
+SlashCmdList.SOUSOUPATH('marks off')
+FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate1')
+assert(not plates.nameplate1.sousouMark:IsShown(), 'marks off: no star')
+SlashCmdList.SOUSOUPATH('marks on')
+-- arrow: an area of spots; anywhere within 60 yd of a spot = search here (not "go to the next spot")
+local A = OFA.Arrow
+SousouPathDB.arrow = true
+A.SetGoal({ z = 12, x = 40, y = 40, text = 'Kill', spots = { {40, 40}, {44, 40}, {48, 40} } })
+STATE.mapID = 1429; STATE.x = 0.455; STATE.y = 0.40           -- between two spots, far from the first one
+A.Tick()
+local txt = {}
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' then txt[#txt + 1] = fr.text end end
+assert(table.concat(txt, ' '):find('Search here'), 'inside the area: search here')
+STATE.x = 0.70; STATE.y = 0.70
+A.Tick()
+A.SetGoal(nil)
+UnitName = oldUnitName; UnitCanAttack = nil; C_NamePlate = nil; GetCVar = oldGetCVar; SetCVar = nil
+STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+""")
+
+run("1.0.7: zones of the old hand-written path reset once per character", """
+local OFA = SousouPath
+STATE.level = 13
+SousouPathCharDB.paths107 = nil
+SousouPathCharDB.zones = { [40] = true, [44] = true }          -- old path: Westfall, Redridge
+SousouPathCharDB.route = { steps = {} }
+SousouPathCharDB.wizardDone = true
+OFA.ApplyDefaults()
+local z = SousouPathCharDB.zones
+assert(not (z[40] and not z[148]) and z[148], 'zones reset to the computed path (Darkshore in)')
+assert(SousouPathCharDB.route == nil and not SousouPathCharDB.wizardDone, 'route cleared, wizard shown again')
+-- only once: a later change of zones stays
+SousouPathCharDB.zones = { [40] = true }
+SousouPathCharDB.wizardDone = true
+OFA.ApplyDefaults()
+assert(SousouPathCharDB.zones[40] and SousouPathCharDB.wizardDone, 'the reset happens only once')
+-- a new character (no zones yet): nothing to reset, just the recommended path
+SousouPathCharDB = {}
+OFA.ApplyDefaults()
+assert(SousouPathCharDB.paths107 and next(SousouPathCharDB.zones), 'new character: recommended path')
+SousouPathCharDB.wizardDone = true
+STATE.level = 3
+""")
+
+run("arrow toward another zone: to the skycutter dock first", """
+local OFA, A = SousouPath, SousouPath.Arrow
+SousouPathDB.arrow = true; SousouPathDB.shown = true
+STATE.race = 95; STATE.raceToken = 'Skyborne'
+STATE.mapID = 2521; STATE.x = 0.6225; STATE.y = 0.7475            -- Valanaar
+local dep, words = A.Leg(16593, 148)
+assert(dep and dep.place == 'High Order dock' and dep.to == 'Stormwind City', 'Zephras -> Darkshore: High Order dock first')
+assert(words:find('skycutter to Stormwind City') and words:find('boat to Darkshore'), 'trip in words: ' .. tostring(words))
+A.SetGoal({ z = 148, x = 36, y = 45, text = 'Pick up Bashal Aran' })
+A.Tick()
+local txt = {}
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' then txt[#txt + 1] = fr.text end end
+local all = table.concat(txt, ' | ')
+assert(all:find('Skycutter to Stormwind City %(High Order dock%)'), 'arrow: to the dock: ' .. all)
+-- at the dock
+STATE.x = 0.6571; STATE.y = 0.8326
+A.Tick()
+txt = {}
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' then txt[#txt + 1] = fr.text end end
+assert(table.concat(txt, ' | '):find('Take the skycutter'), 'at the dock: take the skycutter')
+A.SetGoal(nil)
+STATE.race = 1; STATE.raceToken = nil; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+""")
+
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))
 run("no automatic Blizzard map pin by default", """
@@ -715,4 +1009,15 @@ SousouPath.Arrow.PointTo({ z = 12, x = 40, y = 60 })
 assert(STATE.waypoint, 'the Go button must still mark the map')
 """)
 print("waypoint:", lua.eval("STATE.waypoint and (STATE.waypoint.ui .. ' ' .. STATE.waypoint.x)"))
+leaks = lua.eval("""(function()
+  local ok = { SousouPathDB = true, SousouPathCharDB = true, SousouPath = true, OFA_NS = true, SLASH_SOUSOUPATH1 = true,
+    SLASH_SOUSOUPATH2 = true, STUB_GLOBALS = true }
+  local out = {}
+  for k in pairs(_G) do
+    if not STUB_GLOBALS[k] and not ok[k] and not tostring(k):match('^SousouPath') then out[#out + 1] = tostring(k) end
+  end
+  table.sort(out)
+  return table.concat(out, ' ')
+end)()""")
+print("globals created:", leaks or "none")
 print("errors:", len(errors)); sys.exit(1 if errors else 0)

@@ -22,11 +22,13 @@ function Sim.New(ctx)
   c.zones = copySet(ctx.zones)
   c.rep = copySet(ctx.rep)
   c.xpOverride = {}
+  c.known = copySet(ctx.known)             -- flight points known: grows as the route goes through new zones
+  c.dropped = copySet(ctx.dropped)         -- quests the route abandoned (full log): not taken again
   return {
     ctx = c, startLevel = ctx.level, seconds = 0, quests = 0, dungeons = 0, plans = 0,
     zoneSteps = {}, zoneLv = {}, zoneFirst = {}, order = 0, firstStops = nil, done = false, sameLevel = 0,
     steps = {}, bOff = 0, chosen = copySet(ctx.zones),
-    startXP = ctx.xp or 0, logStart = ctx.logUsed or 0,
+    startXP = ctx.xp or 0, logStart = ctx.logUsed or 0, known0 = copySet(ctx.known),
   }
 end
 
@@ -61,6 +63,18 @@ local function optimize(st)
   if not OFA.RouteOpt.Step(st.opt, 25, 8) then return false end
   local steps, secs = OFA.RouteOpt.Steps(st.opt, st.steps)
   st.planSeconds = st.seconds
+  -- the last passes measure trips for this character (class teleports, flight points it has)
+  OFA.Router.SetTraveller(st.ctx, copySet(st.ctx.known))
+  -- flight points: unlock them on the first visit of each zone (the route counts on them for the trips after)
+  if OFA.FlightPoints then
+    steps, secs = OFA.FlightPoints.Apply(steps, { faction = st.ctx.faction, known = st.known0 })
+  end
+  -- last pass: hearthstone (set it at an inn you will come back to, use it for the trip back)
+  if OFA.Hearth then
+    local saved
+    steps, secs, saved = OFA.Hearth.Apply(steps, { faction = st.ctx.faction, readyIn = st.ctx.hearthReadyIn, bind = st.ctx.bind })
+    st.hearthSaved = saved
+  end
   st.steps, st.seconds = steps, secs
   st.done = true
   return true
@@ -75,6 +89,8 @@ function Sim.Advance(st)
   if ctx.level >= maxL or st.plans >= MAX_PLANS then st.planned = true; return false end
   local plan = OFA.ZonePicker.PlanAuto(ctx, STEPS_PER_PLAN, ctx.autoZones ~= false)
   if ctx.autoZone then ctx.zones[ctx.autoZone] = true end
+  if plan.known then ctx.known = plan.known end
+  if plan.dropped then ctx.dropped = plan.dropped end
   st.plans = st.plans + 1
   if #plan.steps == 0 then st.planned = true; return false end
   if not st.firstStops then
@@ -96,6 +112,8 @@ function Sim.Advance(st)
     elseif s.kind == "dungeon" then
       st.dungeons = st.dungeons + 1
       for _, d in ipairs(s.quests or {}) do ctx.active[d] = { complete = true } end
+    elseif s.kind == "abandon" then
+      ctx.active[s.q] = nil
     elseif s.kind == "turnin" then
       ctx.completed[s.q] = true
       ctx.active[s.q] = nil
@@ -105,6 +123,10 @@ function Sim.Advance(st)
     end
   end
   st.bOff = st.bOff + maxB
+  -- quest log after this plan (the next plan starts from it; quests outside the database stay in the log)
+  local n = 0
+  for _ in pairs(ctx.active) do n = n + 1 end
+  ctx.logUsed = n + (ctx.unknown or 0)
   local last = plan.steps[#plan.steps]
   ctx.pos = { z = last.z, x = last.x, y = last.y }
   st.seconds = st.seconds + (plan.seconds or 0)

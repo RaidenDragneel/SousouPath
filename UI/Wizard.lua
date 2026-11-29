@@ -48,10 +48,68 @@ local function buildWelcome(p)
   ui.hello = para(p, 18, 0, 0, PW)
   ui.who = para(p, 13, 0, -30, PW, GOLD)
   para(p, 12, 0, -62, PW, { 0.85, 0.85, 0.85 }):SetText(
-    "SousouPath takes you from level 1 to 60: pick the zones you want to level in and it optimizes the route by itself, "
-      .. "grouping nearby quests, including class quests and dungeons (which give a lot of XP) and recalculating it "
-      .. "after every quest and every level. You can change everything any time with /sp.")
-  ui.note = para(p, 11, 0, -170, PW, { 0.65, 0.65, 0.65 })
+    "SousouPath takes you from level 1 to 60: pick the zones you want to level in and it builds the best route by "
+      .. "itself (class quests and dungeons included), checking what you have already done. Then you follow it like a "
+      .. "guide. You can change everything any time with /sp.")
+  -- flight points: the game tells which ones you know only on a flight master's map
+  local b = CreateFrame("Frame", nil, p)
+  b:SetSize(PW, 46)
+  b:SetPoint("TOPLEFT", 0, -112)
+  local bg = b:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.10)
+  local edge = b:CreateTexture(nil, "BORDER"); edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(3)
+  edge:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+  b.text = para(b, 11, 12, -7, PW - 160, { 0.92, 0.88, 0.75 })
+  b.go = K.button(b, "Show the way", 120, 22, function()
+    local ctx = OFA.BuildContext()
+    local fm = ctx.pos and OFA.Guide.NearestService("flight", ctx, ctx.pos)
+    if fm and OFA.Arrow then OFA.Arrow.Detour(fm) end
+  end)
+  b.go:SetPoint("RIGHT", -10, 0)
+  ui.flightBanner = b
+  ui.note = para(p, 11, 0, -172, PW, { 0.65, 0.65, 0.65 })
+end
+
+-- worth going to the flight master before building the route? Only if you probably know flights already (level 15+,
+-- or quests done outside your starting zone) and the nearest flight master is close (about 3 minutes or less):
+-- a new character knows none, and a long walk there costs more than the route can save.
+local FM_NEAR = 1200       -- yards (or the travel to another zone converted to yards)
+function W.FlightsWorthIt(ctx)
+  ctx = ctx or OFA.BuildContext()
+  local start = OFA.RaceStart[OFA.RaceID() or 0]
+  local away = 0
+  for z in pairs(ctx.known or {}) do
+    local Z = OFA.Zones[z]
+    if Z and not Z.hub and z ~= start and not (Z.race and Z.race == OFA.RaceID()) then away = away + 1 end
+  end
+  if (ctx.level or 1) < 15 and away == 0 then return false end
+  if not ctx.pos then return false end
+  local fm, cost = OFA.Guide.NearestService("flight", ctx, ctx.pos)
+  return fm ~= nil and (cost or math.huge) <= FM_NEAR
+end
+
+-- the flight banner: "go to the nearest flight master" until its map was opened once, then how many were read
+function W.RefreshFlights()
+  local b = ui.flightBanner
+  if not b then return end
+  local level = UnitLevel("player") or 1
+  local CDB = SousouPathCharDB
+  if CDB and CDB.flightsRead then
+    b.text:SetText("|cff7fe07fFlight points read: " .. U.count(CDB.flights or {}) .. " zones.|r The route uses the flights you really know.")
+    b.go:Hide(); b:Show()
+  elseif W.FlightsWorthIt() then
+    b.text:SetText("For the best route, go to the nearest flight master and open its map: SousouPath reads the "
+      .. "flights you know (the game shows them only there). Then continue.")
+    b.go:Show(); b:Show()
+  else
+    b:Hide()          -- no flights known yet, or the flight master is far: not worth the trip
+  end
+end
+
+-- a flight master's map was opened: refresh the banner, and the summary if it is shown (route with the real flights)
+function W.OnFlights()
+  if not (frame and frame:IsShown()) then return end
+  W.RefreshFlights()
+  if step == NSTEPS then W.Go(NSTEPS) end
 end
 
 local function refreshWelcome()
@@ -236,7 +294,7 @@ function W.ShowResult(sm)
   end
   t[2].big:SetText(tostring(sm.quests)); t[2].small:SetText("quests")
   t[3].big:SetText(tostring(sm.dungeons)); t[3].small:SetText(choice.dungeons and "dungeon runs" or "dungeons (off)")
-  t[4].big:SetText(tostring(#sm.zones)); t[4].small:SetText("zones")
+  t[4].big:SetText(tostring(#sm.zones)); t[4].small:SetText("main zones")
   t[1].big:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
   for i, r in ipairs(ui.path) do
     local z = sm.zones[i]
@@ -330,7 +388,7 @@ function W.Go(n)
   end
   if step == 1 then ui.back:Hide() else ui.back:Show() end
   ui.next.label:SetText(step == NSTEPS and "Finish" or "Next")
-  if step == 1 then refreshWelcome()
+  if step == 1 then refreshWelcome(); W.RefreshFlights()
   elseif step == 2 then
     if not ui.bannersReady then
       ui.bannersReady = true

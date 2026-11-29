@@ -54,30 +54,20 @@ function P.PlanAuto(ctx, maxSteps, allowAuto)
   return plan
 end
 
--- RECOMMENDED 1-60 path: the zones of a typical leveling for the race (the route then orders them by XP/time).
--- Does not depend on the current level: it is the list of zones you want to do over the whole path.
-P.PATHS = {
-  -- Human: Eastern Kingdoms, then Tanaris/Un'Goro and the Plaguelands
-  [1] = { 12, 40, 44, 10, 11, 45, 33, 3, 47, 440, 490, 28, 139, 46, 618, 1377 },
-  -- Dwarf / Gnome: Dun Morogh, Loch Modan, then like the Eastern Alliance
-  [3] = { 1, 38, 11, 44, 10, 45, 33, 3, 51, 47, 440, 490, 28, 139, 46, 618, 1377 },
-  -- Night Elf: all of Kalimdor
-  [4] = { 141, 148, 331, 406, 405, 357, 400, 15, 440, 490, 361, 618, 1377 },
-  -- Orc / Troll: Durotar, Barrens and Kalimdor, then Stranglethorn
-  [2] = { 14, 17, 406, 331, 400, 405, 15, 33, 357, 440, 490, 361, 618, 1377, 28, 139 },
-  -- Tauren
-  [6] = { 215, 17, 406, 400, 405, 15, 357, 440, 490, 361, 618, 1377, 28, 139 },
-  -- Undead: Tirisfal, Silverpine, Hillsbrad and the Eastern Kingdoms
-  [5] = { 85, 130, 267, 45, 33, 8, 3, 47, 440, 490, 28, 139, 46, 618, 1377 },
-}
-P.PATHS[7] = P.PATHS[3]      -- Gnome like Dwarf
-P.PATHS[8] = P.PATHS[2]      -- Troll like Orc
--- new Forever races (Skyborne: Zephras Isle, then Stormwind or Mulgore): their start zone + the classic path of
--- their faction from level 10, without the other races' starting zones
-P.DEFAULT = {
-  A = { 40, 44, 10, 11, 45, 33, 3, 47, 440, 490, 28, 139, 46, 618, 1377 },
-  H = { 17, 406, 331, 400, 405, 15, 33, 357, 440, 490, 361, 618, 1377, 28, 139 },
-}
+-- RECOMMENDED 1-60 path: computed by the route builder (Data/Paths.lua, tools/make_paths.py): the zones a whole
+-- route really uses when it may pick any zone of the faction. A race without a computed path (a new one) gets its
+-- own start zone + the path of its faction without the other races' starting zones.
+local function computed(raceID, faction)
+  local byRace = OFA.RecommendedPaths and OFA.RecommendedPaths[raceID or 0]
+  if byRace and byRace[faction] then return byRace[faction] end
+  local list = {}
+  for z, Z in pairs(OFA.Zones) do if Z.race and Z.race == raceID then list[#list + 1] = z end end
+  local base = OFA.RecommendedPaths and OFA.RecommendedPaths[faction == "H" and 2 or 1]
+  for _, z in ipairs((base and base[faction]) or {}) do
+    if not P.START_OF[z] then list[#list + 1] = z end
+  end
+  return list
+end
 
 -- starting zones and the races that start there (for the warning when you pick another race's start)
 P.START_OF = { [12] = "Human", [1] = "Dwarf and Gnome", [141] = "Night Elf", [14] = "Orc and Troll", [215] = "Tauren",
@@ -106,13 +96,7 @@ end
 
 function P.Path(raceID, faction, level)
   faction = faction or OFA.RaceFaction[raceID or 0] or OFA.PlayerFaction or "A"
-  local list = P.PATHS[raceID or 0]
-  if not list then
-    -- new Forever races: their own start zone (if we have it) + the faction's classic path
-    list = {}
-    for z, Z in pairs(OFA.Zones) do if Z.race and Z.race == raceID then list[#list + 1] = z end end
-    for _, z in ipairs(P.DEFAULT[faction] or {}) do list[#list + 1] = z end
-  end
+  local list = computed(raceID, faction)
   local set = {}
   if list then
     for _, z in ipairs(list) do

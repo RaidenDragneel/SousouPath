@@ -4,6 +4,7 @@ local OFA = {}
 local order = { "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/XP.lua", "Data/Dungeons.lua", "Data/Services.lua" }
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
+order[#order + 1] = "Data/Paths.lua"
 for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua" }) do
   order[#order + 1] = f
 end
@@ -28,7 +29,7 @@ local function journey(race, class, profileKey, fac)
   local ctx = {
     level = 1, xp = 0, xpMax = nil, completed = {}, active = {}, ignored = {}, ignoredDungeons = {}, zones = {},
     profile = OFA.Profiles.route, dungeons = (profileKey ~= 'nodungeon'), raceBit = raceBit, classBit = classBit, allowElite = false,
-    xpOverride = {}, faction = faction,
+    xpOverride = {}, faction = faction, known = {},
   }
   local label = string.format("%s %s (%s)", RACE_NAMES[race], CLASS_NAMES[class], profileKey)
   local done, plans, zonesUsed, seconds, stalls, minPlanLevel = 0, 0, {}, 0, 0, 99
@@ -43,6 +44,8 @@ local function journey(race, class, profileKey, fac)
     ctx.repAtPlan = U.copy(ctx.rep or {})
     local plan = OFA.ZonePicker.PlanAuto(ctx, 40, true)
     if ctx.autoZone then sel[ctx.autoZone] = true end
+    if plan.known then ctx.known = plan.known end
+    if plan.dropped then ctx.dropped = plan.dropped end
     ctx.zones = sel
     plans = plans + 1
     if #plan.steps == 0 then stalls = stalls + 1; break end
@@ -79,6 +82,7 @@ local function journey(race, class, profileKey, fac)
       if s.kind == "pickup" then ctx.active[s.q] = ctx.active[s.q] or { complete = false }
       elseif s.kind == "objective" then ctx.active[s.q] = { complete = true }
       elseif s.kind == "dungeon" then for _, d in ipairs(s.quests or {}) do ctx.active[d] = { complete = true } end
+      elseif s.kind == "abandon" then ctx.active[s.q] = nil
       elseif s.kind == "turnin" then
         ctx.completed[s.q] = true; ctx.active[s.q] = nil
         local qq = OFA.Data.quests[s.q]

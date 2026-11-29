@@ -83,29 +83,98 @@ end
 
 -- mount from level 40 (+60%); jumps between zones are capped by flight paths (~25 min)
 local MOUNT_LEVEL, MOUNT_MUL, FLIGHT_CAP = 40, 1.6, 1500
-local speedMul = 1
-function R.SetLevel(lvl) speedMul = (lvl >= MOUNT_LEVEL) and MOUNT_MUL or 1 end
+local speedMul, curLevel = 1, 1
+function R.SetLevel(lvl) speedMul = (lvl >= MOUNT_LEVEL) and MOUNT_MUL or 1; curLevel = lvl or 1 end
 
--- druids from level 10: "Teleport: Moonglade" there, the Nighthaven flight master back to their capital
+-- class teleports (no cooldown, a rune or nothing as reagent):
+--   druids from level 10: "Teleport: Moonglade", then the Nighthaven flight master to their capital;
+--   mages: "Teleport: <capital>" of their faction, Stormwind / Ironforge / Orgrimmar / Undercity from level 20,
+--   Darnassus / Thunder Bluff from level 30. Then from the capital as usual (its flight master is known).
 local MOONGLADE, druidHome = 493, nil
-function R.SetTraveller(ctx)
-  druidHome = nil
+local TP_CAST = 20                     -- seconds: cast (10 s) + loading screen
+local MOONGLADE_OUT = 240              -- seconds: Nighthaven -> the druid's capital (flight)
+local MAGE_TP = {
+  A = { { 1519, 20, "Stormwind" }, { 1537, 20, "Ironforge" }, { 1657, 30, "Darnassus" } },
+  H = { { 1637, 20, "Orgrimmar" }, { 1497, 20, "Undercity" }, { 1638, 30, "Thunder Bluff" } },
+}
+local mageTP = nil
+-- flight points: you can only FLY to zones you have already been to (their flight master is known). Toward a new
+-- zone you go by road / boat, or fly to the known zone nearest to it and go on from there.
+-- known = nil means "all known" (old behaviour, used when the caller does not track it).
+local known, knownMemo = nil, {}
+function R.SetTraveller(ctx, knownZones)
+  druidHome, mageTP = nil, nil
   if ctx.classBit == 2 ^ 10 then druidHome = (ctx.faction == "H") and 1638 or 1657 end
+  if ctx.classBit == 2 ^ 7 then mageTP = MAGE_TP[ctx.faction or "A"] end
+  if knownZones ~= known then known, knownMemo = knownZones, {} end
 end
+function R.Learn(z)                    -- a zone you just reached: its flight point is now known
+  if known and z and not known[z] then known[z] = true; knownMemo = {} end
+end
+
+local function zoneJump(az, bz)
+  if not known or known[bz] then return math.min(zoneTravel(az, bz), FLIGHT_CAP) end
+  local key = az * 100000 + bz
+  local v = knownMemo[key]
+  if v then return v end
+  v = zoneTravel(az, bz)
+  for k in pairs(known) do
+    if k ~= bz then
+      local via = math.min(zoneTravel(az, k), FLIGHT_CAP) + zoneTravel(k, bz)
+      if via < v then v = via end
+    end
+  end
+  knownMemo[key] = v
+  return v
+end
+R.zoneJump = zoneJump
 
 local function travel(a, b)
   if not a or not b then return 0 end
   if a.z == b.z then
     return U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul)
   end
-  local t = math.min(zoneTravel(a.z, b.z), FLIGHT_CAP) / speedMul
-  if druidHome then
-    if b.z == MOONGLADE then t = math.min(t, 40)
-    elseif a.z == MOONGLADE then t = math.min(t, 240 + math.min(zoneTravel(druidHome, b.z), FLIGHT_CAP) / speedMul) end
-  end
+  local t = zoneJump(a.z, b.z) / speedMul
+  local tp, tpName = R.Teleport(a.z, b.z)
+  if tp and tp < t then t = tp end
   return t
 end
 R.travel = travel
+
+-- the same for a character (the box): does not change the planner's state
+function R.TeleportFor(ctx, az, bz)
+  local sd, sm, sl, ss = druidHome, mageTP, curLevel, speedMul
+  druidHome = (ctx.classBit == 2 ^ 10) and ((ctx.faction == "H") and 1638 or 1657) or nil
+  mageTP = (ctx.classBit == 2 ^ 7) and MAGE_TP[ctx.faction or "A"] or nil
+  R.SetLevel(ctx.level or 1)
+  local t, name = R.Teleport(az, bz)
+  druidHome, mageTP, curLevel, speedMul = sd, sm, sl, ss
+  return t, name
+end
+
+-- the best class teleport from zone az to zone bz at the current level: seconds, spell name (nil if none helps)
+function R.Teleport(az, bz)
+  local best, name
+  if druidHome and curLevel >= 10 and az ~= bz then
+    local t
+    if bz == MOONGLADE then t = TP_CAST
+    else
+      local from = (az == MOONGLADE) and 0 or TP_CAST
+      t = from + MOONGLADE_OUT + (bz == druidHome and 0 or zoneJump(druidHome, bz) / speedMul)
+    end
+    best, name = t, "Teleport: Moonglade"
+    if az == MOONGLADE then name = nil end      -- already there: just the flight home
+  end
+  if mageTP and az ~= bz then
+    for _, c in ipairs(mageTP) do
+      if curLevel >= c[2] and az ~= c[1] then
+        local t = TP_CAST + (bz == c[1] and 0 or zoneJump(c[1], bz) / speedMul)
+        if not best or t < best then best, name = t, "Teleport: " .. c[3] end
+      end
+    end
+  end
+  return best, name
+end
 R.zoneTravel = zoneTravel
 
 local function pdist(a, b)            -- distance in yards (1e9 if different zones)
@@ -321,7 +390,7 @@ local function collect(ctx, sim)
   local out = {}
   local overExtra = sim.relax == 0 and { maxOver = ctx.profile.maxOver + 1 } or nil
   for _, q in ipairs(R.all) do
-    if not ctx.ignored[q.id] then
+    if not (ctx.ignored[q.id] or sim.dropped[q.id]) then
       local a = sim.active[q.id]
       if a then
         out[#out + 1] = { q = q, state = a.complete and "ready" or "active" }
@@ -783,10 +852,47 @@ function R.Plan(ctx, maxSteps)
   sim.log = ctx.logUsed or U.count(ctx.active)
   R.logMax = ctx.logMax or 20
   R.logStart = sim.log
+  sim.dropped = U.copy(ctx.dropped or {})
+
+  -- full quest log: abandon what is no longer worth it (grey quests first; with nothing else to do, the lowest
+  -- ones in the log), so the route can take new quests. Each one becomes an "abandon" step.
+  local function abandon(steps, bi, totalT, all)
+    if sim.log < (R.logMax or 20) - 2 then return totalT, 0 end
+    local grey = sim.lvl - R.GreenRange(sim.lvl)
+    local list = {}
+    for id, a in pairs(sim.active) do
+      local q = OFA.Data.quests[id]
+      if q and not ctx.ignored[id] and (all or ((q.lvl or sim.lvl) < grey)) and not (q.inst and all) then
+        list[#list + 1] = q
+      end
+    end
+    table.sort(list, function(a, b)
+      local ca, cb = sim.active[a.id].complete and 1 or 0, sim.active[b.id].complete and 1 or 0
+      if ca ~= cb then return ca < cb end
+      if (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) < (b.lvl or 0) end
+      return a.id < b.id
+    end)
+    local n = 0
+    for _, q in ipairs(list) do
+      if sim.log <= (R.logMax or 20) - (all and 3 or 5) then break end
+      local at = sim.pos or q.P
+      totalT = totalT + 5
+      steps[#steps + 1] = { kind = "abandon", q = q.id, name = q.name, qlvl = q.lvl, z = at.z, x = at.x, y = at.y,
+        lvl = sim.lvl, b = bi, t = totalT }
+      sim.active[q.id] = nil
+      sim.dropped[q.id] = true
+      sim.log = sim.log - 1
+      n = n + 1
+    end
+    return totalT, n
+  end
 
   -- 1) turn-ins ALREADY COMPLETE near the player (e.g. the NPC in front of you): first step, they cost nothing
   R.SetLevel(sim.lvl)
-  R.SetTraveller(ctx)
+  -- zones whose flight point you know (a copy: the plan learns new ones as it goes); nil = all
+  sim.known = ctx.known and U.copy(ctx.known) or nil
+  if sim.known and sim.pos then sim.known[sim.pos.z] = true end
+  R.SetTraveller(ctx, sim.known)
   if sim.pos then
     local imm = {}
     for _, q in ipairs(R.all) do
@@ -814,7 +920,7 @@ function R.Plan(ctx, maxSteps)
     -- may walk away and come back for them. Not grey ones, not breadcrumbs to elsewhere, and only with room in the log.
     local here = {}
     for _, q in ipairs(R.all) do
-      if not ctx.ignored[q.id] and q.P and pdist(sim.pos, q.P) <= HERE_YD and R.eligible(q, ctx, sim)
+      if not (ctx.ignored[q.id] or sim.dropped[q.id]) and q.P and pdist(sim.pos, q.P) <= HERE_YD and R.eligible(q, ctx, sim)
          and not isBreadcrumb(q) and (q.lvl or sim.lvl) >= sim.lvl - R.GreenRange(sim.lvl) then
         here[#here + 1] = q
       end
@@ -834,6 +940,9 @@ function R.Plan(ctx, maxSteps)
   while #steps < maxSteps and bi < 80 do
     R.SetLevel(sim.lvl)
     if ctx.stopLevel and sim.lvl >= ctx.stopLevel then break end
+    local dropped
+    totalT, dropped = abandon(steps, bi + 1, totalT, false)
+    if dropped > 0 then bi = bi + 1 end
     local cands = collect(ctx, sim)
     if #cands == 0 then
       if sim.relax == 0 then
@@ -940,8 +1049,15 @@ function R.Plan(ctx, maxSteps)
       if far and locScore >= R.LOCAL_KEEP * bestScore then bestE, bestBatch, bestScore, bestHome = locE, locBatch, locScore, locHome end
     end
     if not bestBatch then
-      -- only quests not doable now are left (e.g. a dungeon with a single quest): widen the level limit and retry
-      if sim.relax == 0 then sim.relax = 3 else break end
+      -- only quests not doable now are left (e.g. a dungeon with a single quest): widen the level limit and retry;
+      -- still nothing and the log is full: abandon the lowest quests in it and retry
+      if sim.relax == 0 then sim.relax = 3
+      else
+        local n
+        totalT, n = abandon(steps, bi + 1, totalT, true)
+        if n == 0 then break end
+        bi = bi + 1
+      end
     else
 
     bestE = evaluate(bestBatch, sim.pos, ctx, sim.lvl, true, bestHome or nil)      -- optimized order (2-opt) for the chosen bundle
@@ -951,6 +1067,7 @@ function R.Plan(ctx, maxSteps)
     totalT = totalT + bestE.time
     totTravel, totWork, totFixed = totTravel + bestE.travel, totWork + bestE.work, totFixed + bestE.fixed
     sim.pos = bestE.endpos or sim.pos
+    for _, nd in ipairs(bestE.seq) do R.Learn(nd.pt.z) end      -- every zone you go through: flight point learned
     do
       local Z = sim.pos and OFA.Zones[sim.pos.z]
       if Z and not Z.hub then sim.zone = sim.pos.z end
@@ -972,6 +1089,6 @@ function R.Plan(ctx, maxSteps)
   end
 
   return { steps = steps, xp = totalXP, seconds = totalT, startLevel = startLvl, endLevel = sim.lvl, endXP = sim.xp, bundles = bi,
-    events = events,
+    events = events, known = sim.known, dropped = sim.dropped,
     travelSeconds = totTravel, workSeconds = totWork, fixedSeconds = totFixed }
 end

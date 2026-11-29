@@ -263,6 +263,8 @@ local STOPS_LAYOUT = {
 local VERB = {
   pickup = { "Pick up", ST_COLOR.todo }, objective = { "Do", ST_COLOR.doing },
   turnin = { "Turn in", ST_COLOR.ready }, dungeon = { "Dungeon", { 1.00, 0.50, 0.25 } },
+  bind = { "Inn", { 0.55, 0.80, 1.00 } }, hearth = { "Hearth", { 0.55, 0.80, 1.00 } },
+  abandon = { "Abandon", { 0.60, 0.60, 0.60 } }, flight = { "Flight", { 0.55, 0.80, 1.00 } },
 }
 
 local function makeTable(p, layout)
@@ -432,6 +434,16 @@ local function fillStopRow(row, item, ctx)
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
   elseif s.kind == "dungeon" then
     detail = string.format("%d quests, group", #(s.quests or {}))
+  elseif s.kind == "bind" then
+    detail = s.inn and (GOLDHEX .. s.inn .. OFF) or ""
+    sub = "you will come back here: the stone saves the trip"
+  elseif s.kind == "hearth" then
+    detail = s.inn and ("back to " .. GOLDHEX .. s.inn .. OFF) or ""
+  elseif s.kind == "abandon" then
+    detail = "log full: no longer worth it"
+  elseif s.kind == "flight" then
+    detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
+    sub = "the route flies from here later"
   end
   row.npc:SetText(detail)
   row.sub:SetText(sub)
@@ -823,6 +835,8 @@ local function buildOptions(p)
       function() return DB().dungeons ~= false end, function(v) DB().dungeons = v; OFA.Recompute() end },
     { "Expand zones automatically", "Adds a zone when quests run out.",
       function() return DB().autoZones ~= false end, function(v) DB().autoZones = v; OFA.Recompute() end },
+    { "Markers on NPCs and mobs", "Star over the step NPC, skull over its mobs.",
+      function() return DB().marks ~= false end, function(v) OFA.Marks.Toggle(v) end },
   }
   p.toggles = {}
   -- two columns of 6 compact cards (12 options): they must end above the style selector
@@ -972,7 +986,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.6  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v1.0.7  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win

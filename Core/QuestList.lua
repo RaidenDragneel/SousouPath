@@ -61,7 +61,7 @@ function QL.Build(ctx, plan)
   end
   for _, s in ipairs(plan.steps) do
     local ids = {}
-    if s.q then ids = { s.q } elseif s.kind == "dungeon" then ids = s.quests or {} end
+    if s.kind == "abandon" then ids = {} elseif s.q then ids = { s.q } elseif s.kind == "dungeon" then ids = s.quests or {} end
     for _, id in ipairs(ids) do
       local q = OFA.Data.quests[id]
       if q and not seen[id] and not ctx.completed[id] then
@@ -140,6 +140,7 @@ end
 local OBJ_YD, NPC_YD = 250, 12
 local function classOf(s)
   if s.kind == "pickup" or s.kind == "turnin" then return "npc" end
+  if s.kind == "bind" or s.kind == "hearth" or s.kind == "abandon" or s.kind == "flight" then return s.kind end
   return s.kind == "dungeon" and "dng" or "obj"
 end
 function QL.Stops(ctx, plan)
@@ -148,8 +149,10 @@ function QL.Stops(ctx, plan)
   for _, s in ipairs(plan.steps) do
     local c = classOf(s)
     local same = false
-    if cur and cur.class == c and cur.z == s.z and c ~= "dng" then
-      if c == "npc" then
+    if cur and cur.class == c and cur.z == s.z and (c == "npc" or c == "obj" or c == "abandon") then
+      if c == "abandon" then
+        same = true
+      elseif c == "npc" then
         same = (s.who and s.who == cur.who) or R.dist(cur, s) <= NPC_YD
       else
         same = cur.b == s.b and R.dist(cur, s) <= OBJ_YD
@@ -178,6 +181,14 @@ function QL.Stops(ctx, plan)
     local first = st.items[1]
     if first.kind == "dungeon" then
       st.title = first.name
+    elseif first.kind == "bind" then
+      st.title = (first.inn or "Innkeeper") .. " (inn)"
+    elseif first.kind == "hearth" then
+      st.title = "Hearthstone"
+    elseif first.kind == "flight" then
+      st.title = (first.who or "Flight master") .. " (flight master)"
+    elseif first.kind == "abandon" then
+      st.title = "Quest log full"
     elseif #st.npcs > 0 then
       st.title = table.concat(st.npcs, ", ", 1, math.min(#st.npcs, 2)) .. (#st.npcs > 2 and (" +" .. (#st.npcs - 2)) or "")
     else
