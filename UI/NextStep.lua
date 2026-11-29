@@ -148,6 +148,7 @@ local function newRow()
   r.icon = r:CreateTexture(nil, "ARTWORK")
   r.icon:SetSize(13, 13)
   r.left = fs(r, 12, "", "GameFontHighlight")
+  if r.left.SetWordWrap then r.left:SetWordWrap(false) end      -- one line: a long name is cut with "...", it never spills over the distance
   r.sub = fs(r, 10)
   r.right = fs(r, 11)
   r.right:SetJustifyH("RIGHT")
@@ -288,7 +289,9 @@ local function put(y, o)
     r.right:SetPoint("TOPRIGHT", -(12 + rightW), -4)
     local rc = o.rightColor or Th.dim
     r.right:SetTextColor(rc[1], rc[2], rc[3])
-    rightW = rightW + 58
+    -- room for what is really written ("553 yd NW" is wider than "12 yd"): the left text never runs into it
+    local rw = r.right.GetStringWidth and r.right:GetStringWidth() or 0
+    rightW = rightW + math.max(58, (type(rw) == "number" and rw or 0) + 10)
   end
 
   Sk.Font(r.left, size)
@@ -849,21 +852,24 @@ function UI.Refresh()
     local S = Sk.Get()
     y = sep(y)
     local now = GetTime and GetTime() or 0
+    -- time to the next level: at your real pace once it is measured (a few minutes of play), otherwise the route's
+    -- own estimate (the same as the wizard and the window). The XP/h shown is the one the time comes from.
     local rate = G.XPRate(now)
     local est = false
-    if not rate and plan.seconds and plan.seconds > 0 then
-      rate = (plan.xp * (1 + (OFA.Router.MOB_XP_FACTOR or 0))) / plan.seconds * 3600
+    local need = (ctx.xpMax and ctx.xp) and (ctx.xpMax - ctx.xp) or nil
+    local routeSecs = need and ((plan.levelAt and plan.levelAt[ctx.level + 1]) or OFA.Router.TimeToXP(plan, need))
+    if not rate then
       est = true
+      if routeSecs and routeSecs > 0 then rate = need / routeSecs * 3600
+      elseif plan.seconds and plan.seconds > 0 then rate = (plan.xp * (1 + (OFA.Router.MOB_XP_FACTOR or 0))) / plan.seconds * 3600 end
     end
     local parts = {}
     if OFA.Route and OFA.Route.building then
       parts[#parts + 1] = "Recalculating your route..."
     elseif rate and rate > 0 and not plan.capped then
       parts[#parts + 1] = (est and "~" or "") .. compact(rate) .. " XP/h"
-      if ctx.xpMax and ctx.xp then
-        -- time to the next level from the route itself (when the level-up turn-in comes), else from the pace
-        local need = ctx.xpMax - ctx.xp
-        local secs = OFA.Router.TimeToXP(plan, need) or (need / rate * 3600)
+      if need then
+        local secs = (est and routeSecs) or (need / rate * 3600)
         parts[#parts + 1] = hm(secs) .. " to lvl " .. (ctx.level + 1)
       end
     end

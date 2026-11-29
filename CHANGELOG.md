@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.11
+**Game client protections**
+- Fixed a Lua error ("attempted to index a table that cannot be indexed with secret keys", Marks.lua): the game can
+  hide the names of the units on nameplates from addons. Those nameplates now just get no marker. The same care
+  for the other values the game may hide (your facing, your position, spell casts): no error, the arrow shows the
+  distance only, the Hearthstone step ticks with the next step.
+
+**Consistent times**
+- The time to the next level in the box now comes from the whole route, like the wizard and the window. Before,
+  it was guessed from the first steps shown: with many quick turn-ins at the start (e.g. 30 quests in the log) the
+  box said "2h 43m to lvl 60" right after the wizard said "~6 h". Now they agree; once your real pace is measured
+  (a few minutes of play, no "~"), the box uses your pace.
+- The wizard, the window and the box all count the time until the level is reached (the turn-in that levels you
+  up), not until the last step of the route.
+- Box rows: a long NPC name no longer runs into the distance on the right ("Archmage Angela553 yd NW"): the room for
+  the distance is measured, and a too long text is cut with "...".
+
 ## 1.0.10
 **Quests started by an item**
 - Quests that start from an item you loot or find (e.g. Croaky's Head, Elmpaw's Head, Cortello's Riddle, The

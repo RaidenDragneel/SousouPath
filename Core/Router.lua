@@ -835,7 +835,7 @@ function R.TimeToXP(plan, need)
   if need <= 0 then return 0 end
   local got = 0
   for _, ev in ipairs(plan.events) do
-    got = got + ev.xp
+    got = got + ev.xp * (1 + (R.MOB_XP_FACTOR or 0))       -- the same level model as the planner (mobs on the way)
     if got >= need then return ev.t end
   end
   return nil

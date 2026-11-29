@@ -37,9 +37,14 @@ local function friendlyPlates(on)
   end
 end
 
+-- The game can hide from addons the names of the units on nameplates ("secret" values: they cannot be read or
+-- compared, e.g. in combat). Then that nameplate simply gets no marker: no error, the next one is checked again.
+local function secret(v) return issecretvalue and issecretvalue(v) end
+
 local function markOf(unit)
   local name = UnitName and UnitName(unit)
   if not name then return nil end
+  if secret(name) then return nil end
   if mobs[name] and UnitCanAttack and UnitCanAttack("player", unit) then return SKULL end
   local at = npcs[name]
   if at then
@@ -52,7 +57,11 @@ end
 local function apply(unit)
   local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
   if not plate then return end
-  local tex = enabled() and markOf(unit) or nil
+  local tex
+  if enabled() then
+    local ok, t = pcall(markOf, unit)                  -- any other value the game hides: no marker on this one
+    if ok then tex = t end
+  end
   if not tex then
     if plate.sousouMark then plate.sousouMark:Hide() end
     return

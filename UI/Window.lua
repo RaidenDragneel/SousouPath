@@ -571,7 +571,8 @@ local function refreshRoute(p)
     p.sum[2]:SetText("")
   elseif plan.fromRoute then
     p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.routeTo or plan.endLevel))
-    local h = (plan.routeLeft or 0) / 3600
+    -- the time until the route's last level (the same as the wizard and the box), else to its end
+    local h = ((plan.levelAt and plan.levelAt[plan.routeTo or 0]) or plan.routeLeft or 0) / 3600
     p.sum[2]:SetText(h >= 1 and string.format("~%d h to go", math.floor(h + 0.5)) or string.format("~%d min to go", math.floor(h * 60 + 0.5)))
   else
     p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.endLevel))
@@ -987,7 +988,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.10  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v1.0.11  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win

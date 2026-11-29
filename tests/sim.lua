@@ -601,7 +601,7 @@ do
   end
   check(last <= plan.seconds + 1, "last XP event within the plan time (" .. math.floor(last) .. " > " .. math.floor(plan.seconds) .. ")")
   check(R.TimeToXP(plan, ev[1].xp) == ev[1].t, "time to the first turn-in XP")
-  check(R.TimeToXP(plan, sum + 1) == nil, "beyond the plan: no estimate")
+  check(R.TimeToXP(plan, sum * (1 + R.MOB_XP_FACTOR) + 1) == nil, "beyond the plan: no estimate")
   check(R.TimeToXP(plan, 0) == 0, "nothing needed: 0")
   print(string.format("time to level: %d turn-ins, first at %ds, all at %ds (plan %ds)", #ev, ev[1].t, last, plan.seconds))
 end

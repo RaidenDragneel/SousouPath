@@ -163,6 +163,19 @@ advance = function(st)
   return false
 end
 
+-- seconds from the route start until the level is reached (the step that levels up; records carry the level at
+-- their start). The end of the route if it never gets there. The box and the window use the same rule.
+function Sim.TimeTo(steps, level)
+  for i, r in ipairs(steps or {}) do
+    if (r[6] or 0) >= level then
+      local prev = steps[i - 1]
+      return (prev and prev[8]) or r[8] or 0
+    end
+  end
+  local last = steps and steps[#steps]
+  return (last and last[8]) or 0
+end
+
 -- summary of a finished (or partial) simulation
 function Sim.Summary(st)
   -- only the zones where you really spend time (at least 3% of the steps and 10 steps): passing through does not count
@@ -190,7 +203,7 @@ function Sim.Summary(st)
     return st.zoneFirst[a.z] < st.zoneFirst[b.z]
   end)
   return {
-    hours = st.seconds / 3600, quests = st.quests, dungeons = st.dungeons, zones = zones,
+    hours = Sim.TimeTo(st.steps, OFA.MAX_LEVEL or 60) / 3600, quests = st.quests, dungeons = st.dungeons, zones = zones,
     fromLevel = st.startLevel, toLevel = st.ctx.level, reached = st.ctx.level >= (OFA.MAX_LEVEL or 60),
     firstStops = st.firstStops or {},
     progress = st.done and 1 or math.min(0.97, (st.ctx.level - st.startLevel) / math.max(1, (OFA.MAX_LEVEL or 60) - st.startLevel)),

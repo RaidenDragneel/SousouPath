@@ -27,6 +27,7 @@ end
 -- rotation (for SetRotation) and distance in yards to the point; nil if not computable
 local function direction(pos, ui, pt)
   local facing = GetPlayerFacing and GetPlayerFacing()
+  if issecretvalue and issecretvalue(facing) then facing = nil end    -- hidden by the game: distance only
   if pos.z == pt.z then
     local w, h = 3500, 2333
     if C_Map and C_Map.GetMapWorldSize then

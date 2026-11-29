@@ -49,7 +49,7 @@ local function GetPlayerPos()
   local p = C_Map.GetPlayerMapPosition(ui, "player")
   if not p then return nil, ui end
   local x, y = p:GetXY()
-  if not x then return nil, ui end
+  if not x or (issecretvalue and (issecretvalue(x) or issecretvalue(y))) then return nil, ui end
   return { z = z, x = x * 100, y = y * 100 }, ui
 end
 OFA.GetPlayerPos = GetPlayerPos
@@ -722,6 +722,7 @@ frame:SetScript("OnEvent", function(self, event, arg1, ...)
     if OFA.UI then OFA.UI.Refresh() end
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     local unit, spellID = arg1, select(2, ...)
+    if issecretvalue and (issecretvalue(unit) or issecretvalue(spellID)) then return end   -- hidden by the game
     if unit ~= "player" or spellID ~= 8690 then return end           -- 8690: Hearthstone
     if OFA.ctx and OFA.Route.MarkTravel("hearth", OFA.ctx) then OFA.RequestRecompute(0.5) end
     -- learn the real cooldown of the stone on this server

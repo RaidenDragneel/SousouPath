@@ -1110,6 +1110,53 @@ STATE.completed = {[783] = true, [7] = true}
 FIRE('QUEST_LOG_UPDATE')
 """)
 
+run("the box, the window and the wizard give the same time to the next level", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 59; STATE.xp = 2000; STATE.xpMax = 209800
+STATE.mapID = 1423; STATE.x = 0.75; STATE.y = 0.53
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+OFA.Guide.xpSamples, OFA.Guide.xpGained = {}, 0            -- no pace measured yet (just out of the wizard)
+-- a route of 6 hours: many quick turn-ins first (rich steps), the level-up at the very end
+local steps = {}
+local qs = {}
+for id, q in pairs(OFA.Data.quests) do if q.P and q.F and q.lvl and q.lvl >= 55 and #qs < 90 then qs[#qs + 1] = q end end
+for i, q in ipairs(qs) do
+  steps[#steps + 1] = { 'flight', nil, q.P.z, q.P.x, q.P.y, 59, i, i * 200, nil, 'FM ' .. i }
+end
+-- like the route builder: a record carries the level at its start; the turn-in that levels up, then level 60
+steps[#steps + 1] = { 'turnin', qs[1].id, qs[1].F.z, qs[1].F.x, qs[1].F.y, 59, 99, 21600, 5000 }
+steps[#steps + 1] = { 'flight', nil, qs[1].F.z, qs[1].F.x, qs[1].F.y, 60, 100, 21700, nil, 'FM end' }
+SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 59, toLevel = 60, hours = 6, added = {}, known = {}, steps = steps }
+Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+local t = SousouPathFrame.info.text or ''
+assert(t:find('6h 00m to lvl 60') or t:find('5h 5') , 'box: the route time to 60 (6 h), not a guess from the first steps: ' .. t)
+assert(math.abs((OFA.plan.routeLeft or 0) - 21700) <= 400, 'window: the same 6 h to the end of the route')
+SousouPathCharDB.route = nil; STATE.level = 3; STATE.xp = 100; STATE.xpMax = 2800; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("nameplate names hidden by the game (secret values): no marker on them, no errors", """
+local OFA = SousouPath
+local SECRET = setmetatable({}, { __tostring = function() return '<secret>' end })
+issecretvalue = function(v) return v == SECRET end
+local plates = {}
+local oldName = UnitName
+UnitName = function(u) if u == 'player' then return 'Me' end return SECRET end
+C_NamePlate = { GetNamePlateForUnit = function(u) plates[u] = plates[u] or CreateFrame('Frame'); return plates[u] end,
+  GetNamePlates = function() return {} end }
+local cv = { nameplateShowFriendlyNPCs = '0' }
+local oldG, oldS = GetCVar, SetCVar
+GetCVar = function(k) return cv[k] end; SetCVar = function(k, v) cv[k] = v end
+OFA.Marks.Set({ ['Archmage Angela Dosantos'] = { z = 139, x = 75, y = 53 } }, {})
+FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate1')
+FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+assert(not (plates.nameplate1 and plates.nameplate1.sousouMark and plates.nameplate1.sousouMark:IsShown()), 'no mark')
+UnitName = oldName; issecretvalue = nil; C_NamePlate = nil; GetCVar, SetCVar = oldG, oldS
+""")
+
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))
 run("no automatic Blizzard map pin by default", """

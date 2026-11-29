@@ -52,7 +52,7 @@ function Rt.Store(st, sig)
   table.sort(added)
   SousouPathCharDB.route = {
     v = 1, sig = sig or Rt.Signature(), steps = st.steps, level = st.startLevel, toLevel = st.ctx.level,
-    hours = st.seconds / 3600, added = added, known = st.known0,
+    hours = OFA.Sim.TimeTo(st.steps, OFA.MAX_LEVEL or 60) / 3600, added = added, known = st.known0,
   }
   OFA.flightsNew = nil
 end
@@ -137,8 +137,12 @@ function Rt.View(ctx, route, limit)
     if TRAVEL[r[1]] then passed[i] = travelDone[i] or nextDone or (r[1] == "flight" and flights[r[3]]) or false
     else nextDone = recordDone(r, ctx) end
   end
+  local function passedOrDone(i)
+    local r = route.steps[i]
+    return passed[i] or (not TRAVEL[r[1]] and (recordDone(r, ctx) or (r[2] and ctx.ignored[r[2]]))) or false
+  end
   for i, r in ipairs(route.steps) do
-    if passed[i] or (not TRAVEL[r[1]] and (recordDone(r, ctx) or (r[2] and ctx.ignored[r[2]]))) then
+    if passedOrDone(i) then
       prevT = r[8] or prevT
     else
       local list = { r }
@@ -179,6 +183,21 @@ function Rt.View(ctx, route, limit)
   end
   plan.seconds = lastT or 0
   plan.first = first
+  -- when the route reaches each level (seconds from now), over the WHOLE route, not just the steps shown: the box
+  -- shows the same time as the wizard and the window (the route's own level model: quests + the mobs on the way)
+  plan.levelAt = {}
+  if tBase then
+    for i = first or 1, #route.steps do
+      local r = route.steps[i]
+      local L = r[6]
+      if L and L > ctx.level and not plan.levelAt[L] and not passedOrDone(i) then
+        -- a record carries the level at its start: the level was reached at the step before (the turn-in)
+        local prev = route.steps[i - 1]
+        local at = (prev and prev[8]) or r[8] or 0
+        for l = ctx.level + 1, L do plan.levelAt[l] = plan.levelAt[l] or math.max(0, at - tBase) end
+      end
+    end
+  end
   local lastRec = route.steps[#route.steps]
   plan.routeLeft = math.max(0, ((lastRec and lastRec[8]) or 0) - (tBase or 0))   -- seconds to the end of the route
   plan.routeTo = route.toLevel
