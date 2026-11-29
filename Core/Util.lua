@@ -2,6 +2,20 @@ local ADDON, OFA = ...
 local U = {}
 OFA.Util = U
 
+-- Long jobs (the route build) run in a coroutine and give the frame back every few milliseconds: U.Yield() in
+-- their loops pauses them when the slice is used up, and the next frame goes on from the same point.
+local sliceCo, sliceStart, sliceMs
+function U.SliceBegin(co, ms) sliceCo, sliceMs, sliceStart = co, ms, debugprofilestop and debugprofilestop() end
+function U.Yield()
+  if sliceCo and sliceStart and coroutine.running() == sliceCo and debugprofilestop() - sliceStart > sliceMs then
+    -- other code runs before the next slice (box, recompute, another plan): the planner's state is put back
+    local R = OFA.Router
+    local saved = R and R.State()
+    coroutine.yield()
+    if saved then R.SetState(saved) end
+  end
+end
+
 function U.dist(ax, ay, bx, by)
   local dx, dy = ax - bx, ay - by
   return math.sqrt(dx * dx + dy * dy)

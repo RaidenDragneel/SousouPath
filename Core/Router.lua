@@ -108,6 +108,14 @@ function R.SetTraveller(ctx, knownZones)
   if ctx.classBit == 2 ^ 7 then mageTP = MAGE_TP[ctx.faction or "A"] end
   if knownZones ~= known then known, knownMemo = knownZones, {} end
 end
+-- the planner's state between two slices of a route build (another plan may run meanwhile: the box, a recompute)
+function R.State()
+  return { speedMul, curLevel, druidHome, mageTP, known, knownMemo, R.logMax, R.logStart }
+end
+function R.SetState(s)
+  speedMul, curLevel, druidHome, mageTP, known, knownMemo, R.logMax, R.logStart = s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8]
+end
+
 function R.Learn(z)                    -- a zone you just reached: its flight point is now known
   if known and z and not known[z] then known[z] = true; knownMemo = {} end
 end
@@ -388,8 +396,11 @@ end
 -- they join a group in their own area: so the quests of one place are done in one visit, not two.
 local function collect(ctx, sim)
   local out = {}
+  local yield, k = U.Yield, 0
   local overExtra = sim.relax == 0 and { maxOver = ctx.profile.maxOver + 1 } or nil
   for _, q in ipairs(R.all) do
+    k = k + 1
+    if k % 400 == 0 then yield() end
     if not (ctx.ignored[q.id] or sim.dropped[q.id]) then
       local a = sim.active[q.id]
       if a then
@@ -695,6 +706,7 @@ local function buildBundle(seed, cands, pos, ctx, lvl, keepFrac)
     return a.c.q.id < b.c.q.id
   end)
   for _, it in ipairs(pool) do
+    U.Yield()
     if #batch >= MAX_BUNDLE then break end
     batch[#batch + 1] = it.c
     local nxt = evaluate(batch, pos, ctx, lvl, false, home)
@@ -727,6 +739,7 @@ local function dungeonBundles(cands, pos, ctx, lvl, profile)
   end
   local out = {}
   for id, list in pairs(by) do
+    U.Yield()
     local d = OFA.DungeonById[id]
     local ok = d and lvl >= d.rec[1] - 1 and (#list >= (profile.dungeonMinQuests or 2) or list[1].state ~= "avail")
     if ok then
@@ -942,6 +955,7 @@ function R.Plan(ctx, maxSteps)
   end
 
   while #steps < maxSteps and bi < 80 do
+    U.Yield()
     R.SetLevel(sim.lvl)
     if ctx.stopLevel and sim.lvl >= ctx.stopLevel then break end
     local dropped
@@ -957,7 +971,8 @@ function R.Plan(ctx, maxSteps)
     end
 
     local vals = {}
-    for _, c in ipairs(cands) do
+    for ci, c in ipairs(cands) do
+      if ci % 8 == 0 then U.Yield() end
       c.refs = refsOf(c)
       local e = evaluate({ c }, sim.pos, ctx, sim.lvl, false, homeOf(c))
       c.val = e.xp / math.max(e.time, 10)
@@ -1025,6 +1040,7 @@ function R.Plan(ctx, maxSteps)
     local locE, locBatch, locScore, locHome
     R.logStart = sim.log
     for _, seed in ipairs(list) do
+      U.Yield()
       local batch, e, home = buildBundle(seed, cands, sim.pos, ctx, sim.lvl, profile.keepFrac)
       if e.peak <= R.LogCap() then
       local sc = (e.xp / math.max(e.time, 10)) * seed.w

@@ -694,9 +694,12 @@ frame:SetScript("OnEvent", function(self, event, arg1, ...)
     end
     for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
       "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE",
-      "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "UNIT_SPELLCAST_SUCCEEDED", "CHAT_MSG_SYSTEM", "TAXIMAP_OPENED" }) do
+      "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "CHAT_MSG_SYSTEM", "TAXIMAP_OPENED" }) do
       self:RegisterEvent(e)
     end
+    -- your own spells only (the Hearthstone): not every cast of every unit around you
+    if self.RegisterUnitEvent then self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    else self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED") end
     OFA.bindLoc = GetBindLocation and safe(GetBindLocation) or nil
     OFA.OnXP()
     OFA.RequestRecompute(1.0)

@@ -1080,7 +1080,15 @@ function UI.Create()
     self.acc = self.acc + el
     if self.acc >= 1 then
       self.acc = 0
-      UI.Refresh()
+      -- distances change only when you move: standing still (in town, AFK) there is nothing to redraw.
+      -- Quest, log and route changes redraw the box by themselves (events).
+      local p = OFA.GetPlayerPos()
+      local key = p and (p.z .. ":" .. math.floor(p.x * 5) .. ":" .. math.floor(p.y * 5)) or "?"
+      key = key .. ":" .. (OFA.recomputes or 0) .. ":" .. (OFA.lightRefreshes or 0)
+      if key ~= self.lastKey then
+        self.lastKey = key
+        UI.Refresh()
+      end
       if OFA.Marks then OFA.Marks.Update() end
     end
   end)

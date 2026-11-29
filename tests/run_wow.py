@@ -1065,6 +1065,26 @@ A.SetGoal(nil)
 STATE.mapID, STATE.x, STATE.y = 1429, 0.48, 0.42
 """)
 
+run("route build in time slices: same route, no freeze, safe with other plans in between", """
+local OFA = SousouPath
+STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42; STATE.completed = {[783] = true}; STATE.log = {}
+local ctx = OFA.BuildContext(); ctx.zones = { [12] = true, [40] = true, [44] = true }; ctx.stopLevel = 20
+local a = OFA.Sim.New(ctx)
+while not OFA.Sim.Advance(a) do end                       -- outside the game: no slices
+local clock = 0
+debugprofilestop = function() clock = clock + 0.5; return clock end   -- every check costs 0.5 ms
+local b = OFA.Sim.New(ctx)
+local frames = 0
+while not OFA.Sim.Advance(b) do
+  frames = frames + 1
+  OFA.Recompute()                                         -- the box and a live plan run between two slices
+  OFA.Router.TeleportFor({ classBit = 2 ^ 7, faction = 'A', level = 40 }, 33, 1519)
+end
+debugprofilestop = nil
+assert(frames > 5, 'the build must be cut in slices: ' .. frames)
+assert(#a.steps == #b.steps and math.abs(a.seconds - b.seconds) < 1, string.format('same route with slices: %d/%d steps, %.0f/%.0f s', #a.steps, #b.steps, a.seconds, b.seconds))
+""")
+
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))
 run("no automatic Blizzard map pin by default", """

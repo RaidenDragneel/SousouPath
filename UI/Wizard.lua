@@ -337,6 +337,7 @@ local function refreshSummary()
   ctx.allowElite = choice.allowElite
   ctx.autoZones = choice.autoZones
   ui.sim = OFA.Sim.New(ctx)
+  ui.sim.sliceMs = 25            -- you are waiting for it: bigger slices, the spinner still turns
   ui.simT = 0
   ui.loadInfo:SetText("")
   ui.loadBar:Place(ui.load, "TOPLEFT", (PW - 320) / 2, -204, 6, 6)

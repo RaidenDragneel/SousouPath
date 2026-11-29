@@ -59,15 +59,17 @@ local function optimize(st)
     st.opt = OFA.RouteOpt.New(st.steps, st.startLevel, st.startXP, st.logStart, st.ctx.logMax or 20,
       st.ctx.profile and st.ctx.profile.maxOver)
   end
-  -- in game: about 8 ms per frame (the game never freezes); outside the game: a fixed number of tries
-  if not OFA.RouteOpt.Step(st.opt, 25, 8) then return false end
+  -- in game the build is sliced by the coroutine (Sim.Advance); outside the game: a fixed number of tries
+  if not OFA.RouteOpt.Step(st.opt, st.sliced and 1e9 or 25) then return false end
   local steps, secs = OFA.RouteOpt.Steps(st.opt, st.steps)
+  OFA.Util.Yield()
   st.planSeconds = st.seconds
   -- the last passes measure trips for this character (class teleports, flight points it has)
   OFA.Router.SetTraveller(st.ctx, copySet(st.ctx.known))
   -- flight points: unlock them on the first visit of each zone (the route counts on them for the trips after)
   if OFA.FlightPoints then
     steps, secs = OFA.FlightPoints.Apply(steps, { faction = st.ctx.faction, known = st.known0 })
+    OFA.Util.Yield()
   end
   -- last pass: hearthstone (set it at an inn you will come back to, use it for the trip back)
   if OFA.Hearth then
@@ -81,7 +83,29 @@ local function optimize(st)
 end
 
 -- one plan (then the optimization, in small chunks); returns true when finished
+local advance
+local SLICE_MS = 8
 function Sim.Advance(st)
+  -- in game: the whole build runs in a coroutine, about 8 ms per frame (no freeze, even for a long plan)
+  if debugprofilestop and coroutine then
+    if st.done then return true end
+    if not st.co then
+      st.co = coroutine.create(function()
+        st.sliced = true
+        while not advance(st) do OFA.Util.Yield() end
+      end)
+    end
+    OFA.Util.SliceBegin(st.co, st.sliceMs or SLICE_MS)
+    local ok, err = coroutine.resume(st.co)
+    OFA.Util.SliceBegin(nil)
+    if not ok then st.co = nil; error(err, 0) end
+    if coroutine.status(st.co) == "dead" then st.done = true; return true end
+    return false
+  end
+  return advance(st)
+end
+
+advance = function(st)
   if st.done then return true end
   if st.planned then return optimize(st) end
   local ctx = st.ctx

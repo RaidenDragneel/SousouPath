@@ -187,6 +187,7 @@ function O.Step(st, budget, ms)
         - ((prev and nxt) and dist(prev.last, nxt.first) or 0)
       if removeGain > 30 then
         for j = math.max(1, i - WINDOW), math.min(n + 1, i + L + WINDOW) do
+          if j % 16 == 0 then OFA.Util.Yield() end
           if j < i or j > i + L then
             -- insert between B[j-1] and B[j] (indices in the current order)
             local a, c = B[j - 1], B[j]

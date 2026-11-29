@@ -19,6 +19,7 @@ local function newObj(kind)
   o.GetScript = function(self, n) return self.scripts[n] end
   o.SetAlpha = function(self, a) self.alpha = a end
   o.RegisterEvent = function(self, e) self.events[e] = true end
+  o.RegisterUnitEvent = function(self, e) self.events[e] = true end
   o.UnregisterEvent = function(self, e) self.events[e] = nil end
   o.Show = function(self) self.shown = true end
   o.Hide = function(self) self.shown = false end

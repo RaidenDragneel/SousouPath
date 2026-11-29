@@ -54,6 +54,7 @@ function H.Apply(steps, opts)
   local out, shift, saved = {}, 0, 0      -- shift: how much later (+) or earlier (-) the rest of the route now is
   local n = #steps
   for k = 1, n do
+    if k % 64 == 0 then OFA.Util.Yield() end
     local r = steps[k]
     local prev = steps[k - 1]
     local t = (r[8] or 0) + shift

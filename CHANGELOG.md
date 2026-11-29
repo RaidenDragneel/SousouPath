@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.9
+**Performance**
+- The route build no longer freezes the game: it runs in slices of about 8 ms per frame (25 ms while the wizard
+  shows its spinner, where you are waiting for it), also inside a single long plan. Before, one plan could block a
+  frame for up to half a second, several times during a build (in the wizard and at every recalculation).
+- Plans of the box or of a recalculation that run between two slices no longer disturb the build (it keeps its own
+  state): same route as before, measured.
+- The box no longer redraws every second while you stand still (in town, AFK): only when you move or something
+  changes. Less work and less memory churn.
+- The Hearthstone tracking listens to your own spells only, not to every cast around you.
+- Measured on a level 30 character (853 quests done, 20 in the log): box redraw 0.2 ms, arrow 0.01 ms per frame,
+  full recalculation of the box 14 ms (only after quest or zone events), worst frame of a route build 16 ms.
+
 ## 1.0.8
 **Quest log and logic fixes**
 - The quest log was counted wrong: quests not in the database were counted twice (e.g. "Quest log 41/40" with 38
