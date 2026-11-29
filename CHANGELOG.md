@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.8
+**Quest log and logic fixes**
+- The quest log was counted wrong: quests not in the database were counted twice (e.g. "Quest log 41/40" with 38
+  real quests). With the count over the limit, the route could only abandon quests: it told you to abandon quests
+  still worth doing (e.g. the Un'Goro pylons at level 58). Fixed: the count is right, and a log already over the
+  limit no longer blocks the steps that finish quests; the route abandons only grey quests, or, if nothing else
+  can be done, the lowest ones.
+- The box section under the step is now "In your quest log": quests of your log the route never finishes (e.g. a
+  dungeon quest when the route has no dungeon run) say "dungeon not in your route" / "not on your route" and come
+  last. Before it was called "Later on the route" even for quests that were not.
+- When the route has its own "Quest log full: abandon" steps coming, the generic "Quest log 39/40" line is not
+  shown too (one instruction, not two).
+
+**Arrow: it no longer disappears**
+- Steps in another zone reached by boat, zeppelin or skycutter: the arrow takes you to where you board it, now for
+  every transport of the route: Stormwind Harbor (boats to Darkshore and Menethil), the zeppelin towers outside
+  Orgrimmar and Undercity (also when you are inside the city), Grom'gol, Steamwheedle Port in Tanaris (boat to
+  Riverglades), Powderfuse Port, Menethil, Auberdine, Rut'theran, Southshore, Theramore, Ratchet, Booty Bay and the
+  Zephras Isle skycutters. Positions from the quest database (dockmasters, zeppelin masters, boat captains).
+  At the pier: "Take the boat / zeppelin / skycutter - to <zone>".
+- When no boarding point is known (the tram, the skycutter back to Zephras), the arrow writes the whole trip
+  ("skycutter to Stormwind City, then boat to Darkshore") instead of an empty frame.
+- Inside a cave, a building or a district with its own map (e.g. a mine), your position is taken from the zone
+  around it: the arrow keeps pointing (before: no arrow until you came out).
+- "Use your Hearthstone" and "Abandon <quest>" steps: the arrow shows the instruction (before it disappeared).
+- With the box collapsed, the arrow still follows the steps; after hiding and showing the box it comes back at once.
+
 ## 1.0.7
 **Route**
 - The route is now built once and followed like a written guide. It is created when you choose your zones (the
@@ -80,7 +107,8 @@
   nameplates are turned on, and put back as they were when you walk away (also after a /reload). Switch
   "Markers on NPCs and mobs" in the options (or `/sp marks off`) to turn it off.
 - Arrow toward a step in another zone reached by a transport: it now points to where you board it (e.g. the
-  High Order dock in Valanaar for the skycutter to Stormwind; Menethil, Auberdine, Rut'theran, Southshore,
+  High Order dock in Valanaar for the skycutter to Stormwind, Stormwind Harbor for the boat to Darkshore,
+  Powderfuse Port in Riverglades; Menethil, Auberdine, Rut'theran, Southshore,
   Theramore, Ratchet, Booty Bay docks; Durotar, Tirisfal and Grom'gol zeppelin towers), "Take the skycutter" when you
   are there. Before, on Zephras Isle and other separate maps it showed no arrow, only "Go to Darkshore". When no
   point is known, it writes the whole trip ("skycutter to Stormwind City, then boat to Darkshore").

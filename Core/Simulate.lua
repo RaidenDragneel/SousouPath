@@ -126,7 +126,7 @@ function Sim.Advance(st)
   -- quest log after this plan (the next plan starts from it; quests outside the database stay in the log)
   local n = 0
   for _ in pairs(ctx.active) do n = n + 1 end
-  ctx.logUsed = n + (ctx.unknown or 0)
+  ctx.logUsed = n                           -- quests outside the database are in ctx.active too
   local last = plan.steps[#plan.steps]
   ctx.pos = { z = last.z, x = last.x, y = last.y }
   st.seconds = st.seconds + (plan.seconds or 0)

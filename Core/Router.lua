@@ -135,7 +135,7 @@ local function travel(a, b)
     return U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul)
   end
   local t = zoneJump(a.z, b.z) / speedMul
-  local tp, tpName = R.Teleport(a.z, b.z)
+  local tp = R.Teleport(a.z, b.z)
   if tp and tp < t then t = tp end
   return t
 end
@@ -644,6 +644,10 @@ local function homeOf(c)
 end
 R.homeOf = homeOf
 
+-- the most quests a bundle may have in the log at once: the game limit, or what you already have if the log is
+-- already over it (a full log must not block the bundles that only finish quests)
+function R.LogCap() return math.max(R.logMax or 20, R.logStart or 0) end
+
 local function joinable(seed, c, home)
   if home and homeOf(c) ~= home then return false end
   if c.q.inst or seed.q.inst then return false end        -- dungeons are done with their own dedicated bundle
@@ -694,7 +698,7 @@ local function buildBundle(seed, cands, pos, ctx, lvl, keepFrac)
     if #batch >= MAX_BUNDLE then break end
     batch[#batch + 1] = it.c
     local nxt = evaluate(batch, pos, ctx, lvl, false, home)
-    if nxt.peak > (R.logMax or 20) then
+    if nxt.peak > R.LogCap() then
       batch[#batch] = nil                          -- would overflow the quest log
       nxt = nil
     end
@@ -1022,7 +1026,7 @@ function R.Plan(ctx, maxSteps)
     R.logStart = sim.log
     for _, seed in ipairs(list) do
       local batch, e, home = buildBundle(seed, cands, sim.pos, ctx, sim.lvl, profile.keepFrac)
-      if e.peak <= R.logMax then
+      if e.peak <= R.LogCap() then
       local sc = (e.xp / math.max(e.time, 10)) * seed.w
       if home and home ~= here and R.RICH then
         local n = rich[home] or 0
@@ -1038,7 +1042,7 @@ function R.Plan(ctx, maxSteps)
     end
     if ctx.dungeons ~= false then
       for _, db in ipairs(dungeonBundles(cands, sim.pos, ctx, sim.lvl, profile)) do
-        if db.e.peak <= R.logMax and (not bestScore or db.score > bestScore) then bestE, bestBatch, bestScore, bestHome = db.e, db.batch, db.score, false end
+        if db.e.peak <= R.LogCap() and (not bestScore or db.score > bestScore) then bestE, bestBatch, bestScore, bestHome = db.e, db.batch, db.score, false end
       end
     end
     if inScore and bestScore and inScore >= R.STAY * bestScore then bestE, bestBatch, bestScore, bestHome = inE, inBatch, inScore, here end

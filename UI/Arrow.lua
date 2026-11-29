@@ -187,6 +187,15 @@ function A.NextSpot()
   end
 end
 
+function A.HasGoal() return goal ~= nil end
+
+-- what the arrow shows now (tests and /sp debug): direction shown, ring shown, distance, label, line below
+function A.Shown()
+  if not frame then return nil end
+  return { frame = frame:IsShown(), arrow = tex:IsShown(), ring = ring:IsShown(), dist = dist:GetText() or "",
+    label = label:GetText() or "", sub = sub:GetText() or "" }
+end
+
 ---------------------------------------------------------------- toward another zone: the transport to take
 -- The step is in a zone reached by boat / zeppelin / skycutter: the arrow first takes you to where you board it
 -- (Data/Transport.lua). Returns { z, x, y, mode, to, place } or nil, and the trip in words.
@@ -208,6 +217,7 @@ function A.Leg(fromZ, toZ)
           local D = OFA.Departures or {}
           local here, there = D[fromZ .. ":" .. nextZ], D[j.zones[i] .. ":" .. nextZ]
           local d, dz = here or there, here and fromZ or j.zones[i]
+          if d and d[4] then dz = d[4] end
           if d then dep = { z = dz, x = d[1], y = d[2], place = d[3], mode = mode, to = Zn and Zn.name or "?" } end
         end
       elseif i == 1 or #parts == 0 then
@@ -224,6 +234,14 @@ end
 function A.Tick()
   local t = detour or goal
   if not t then frame:Hide(); return end
+  -- an instruction with no place (use the Hearthstone, abandon a quest): text only, the arrow stays visible
+  if not t.z then
+    tex:Hide(); ring:Hide()
+    dist:SetText("")
+    label:SetText(t.text or "")
+    sub:SetText(t.sub or "")
+    return
+  end
   local pos, ui = OFA.GetPlayerPos()
   if not pos then
     tex:Hide(); ring:Hide()

@@ -445,10 +445,15 @@ end
 
 ---------------------------------------------------------------- building the box
 local function arrowGoalFor(it, ctx, pos)
-  if it.kind == "abandon" then return nil end         -- done from the quest log, where you are
+  if it.kind == "abandon" then                        -- done from the quest log, where you are: no direction
+    local q = it.q and OFA.Data.quests[it.q]
+    return { text = "Abandon " .. (q and q.name or "a quest"), sub = "Quest log full: open it (L) and abandon" }
+  end
   if it.kind == "bind" then return { z = it.z, x = it.x, y = it.y, text = "Set your Hearthstone: " .. (it.inn or "inn") } end
   if it.kind == "flight" then return { z = it.z, x = it.x, y = it.y, text = "Flight point: " .. (it.who or "flight master") } end
-  if it.kind == "hearth" then return nil end          -- no walking: use the stone (the button shows it)
+  if it.kind == "hearth" then                         -- no walking: use the stone (the button shows it)
+    return { text = "Use your Hearthstone", sub = it.inn and ("back to " .. it.inn) or nil }
+  end
   local q = it.q and OFA.Data.quests[it.q]
   if it.kind == "dungeon" then
     local d = OFA.DungeonById[it.inst]
@@ -474,6 +479,36 @@ local function arrowGoalFor(it, ctx, pos)
 end
 
 local lastGoalKey, lastMarkKey
+
+-- the quests the saved route finishes (turn-in or dungeon run), cached per route; nil if there is no route
+local rqRoute, rqSet
+local function routeQuests()
+  local route = OFA.Route and OFA.Route.Get()
+  if not route then return nil end
+  if route ~= rqRoute then
+    rqRoute, rqSet = route, {}
+    for _, r in ipairs(route.steps) do
+      if r[1] == "turnin" or r[1] == "objective" or r[1] == "pickup" then rqSet[r[2]] = true
+      elseif r[1] == "dungeon" then for _, d in ipairs(r[11] or {}) do rqSet[d] = true end end
+    end
+  end
+  return rqSet
+end
+
+-- the arrow follows the current item of the stop (also with the box collapsed: the arrow never goes stale)
+local function updateArrow(stop, ctx, pos, current)
+  local goalItem = current
+  if not goalItem then
+    for _, it in ipairs(stop.items) do if not G.ItemDone(it, ctx) then goalItem = it; break end end
+  end
+  local goal = goalItem and arrowGoalFor(goalItem, ctx, pos) or { z = stop.z, x = stop.x, y = stop.y, text = stop.title }
+  local gk = tostring(goal.z) .. (goal.text or "") .. tostring(goalItem and goalItem.q)
+  if gk ~= lastGoalKey or not OFA.Arrow.HasGoal() then       -- also when the goal was cleared (box hidden and shown)
+    lastGoalKey = gk
+    OFA.Arrow.SetGoal(goal)
+  end
+end
+
 function UI.Refresh()
   if not f then return end
   local plan, ctx = OFA.plan, OFA.ctx
@@ -695,17 +730,7 @@ function UI.Refresh()
       end
 
       -- arrow: on the current objective of the stop
-      local goalItem = current
-      if not goalItem then
-        for _, it in ipairs(stop.items) do if not G.ItemDone(it, ctx) then goalItem = it; break end end
-      end
-      local goal = goalItem and arrowGoalFor(goalItem, ctx, pos) or { z = stop.z, x = stop.x, y = stop.y, text = stop.title }
-      if goalItem and (goalItem.kind == "hearth" or goalItem.kind == "abandon") then goal = nil end
-      local gk = goal and (tostring(goal.z) .. (goal.text or "") .. tostring(goalItem and goalItem.q)) or "none"
-      if gk ~= lastGoalKey then
-        lastGoalKey = gk
-        OFA.Arrow.SetGoal(goal)
-      end
+      updateArrow(stop, ctx, pos, current)
 
       -- your quests: what you already accepted and is not in the stop shown (so "and then?" is always answered)
       if idx == 1 then
@@ -716,10 +741,15 @@ function UI.Refresh()
         end
         local order = {}
         for k, st in ipairs(plan.steps or {}) do if st.q and not order[st.q] then order[st.q] = k end end
+        -- quests of your log that the whole route never finishes (e.g. a dungeon it does not run): said so
+        local onRoute = routeQuests()
         local mine = {}
         for id, a in pairs(ctx.active) do
           local q = OFA.Data.quests[id]
-          if q and not shownQ[id] then mine[#mine + 1] = { q = q, ready = a.complete, k = order[id] or 9999 } end
+          if q and not shownQ[id] then
+            local off = onRoute and not onRoute[id] or false
+            mine[#mine + 1] = { q = q, ready = a.complete, off = off, k = (off and 20000 or 0) + (order[id] or 9999) }
+          end
         end
         table.sort(mine, function(a, b)
           if a.k ~= b.k then return a.k < b.k end
@@ -727,10 +757,14 @@ function UI.Refresh()
         end)
         if #mine > 0 then
           y = sep(y)
-          y = put(y, { text = string.format("LATER ON THE ROUTE  (%d)", #mine), size = 10, color = Th.dim2, hl = false })
+          y = put(y, { text = string.format("IN YOUR QUEST LOG  (%d)", #mine), size = 10, color = Th.dim2, hl = false })
           for i = 1, math.min(IN_PROGRESS_LINES, #mine) do
             local m, q = mine[i], mine[i].q
-            if m.ready then
+            if m.off then
+              y = put(y, { icon = "pin", iconColor = Th.dim2, size = 11, text = questName(q, ctx), color = Th.dim,
+                sub = q.inst and "dungeon not in your route" or "not on your route", q = q, state = m.ready and "ready" or "doing",
+                target = m.ready and q.F or (q.O or q.F) })
+            elseif m.ready then
               y = put(y, { icon = "turnin", iconColor = Th.green, size = 11, text = questName(q, ctx),
                 right = "turn in", rightColor = Th.green, q = q, state = "ready", target = q.F })
             else
@@ -772,8 +806,11 @@ function UI.Refresh()
         end
       end
 
-      -- quest log almost full: which old quests can go (grey and not used by the route)
-      if idx == 1 and ctx.logMax and ctx.logUsed and ctx.logUsed >= ctx.logMax - 1 then
+      -- quest log almost full: which old quests can go (grey and not used by the route). Not when the route
+      -- already has its own "abandon" steps coming (one instruction, not two)
+      local abandonSoon = false
+      for k = 1, math.min(12, #(plan.steps or {})) do if plan.steps[k].kind == "abandon" then abandonSoon = true end end
+      if idx == 1 and not abandonSoon and ctx.logMax and ctx.logUsed and ctx.logUsed >= ctx.logMax - 1 then
         local old = UI.OldQuests(ctx, plan)
         local names = {}
         for i = 1, math.min(2, #old) do names[i] = old[i].name end
@@ -854,6 +891,7 @@ function UI.Refresh()
   end
 
   for i = used + 1, #rows do rows[i]:Hide() end
+  if f.collapsed and stop and not plan.capped then updateArrow(stop, ctx, pos) end
   local bodyH = f.collapsed and 0 or -y
   f.body:SetHeight(math.max(1, bodyH))
   f:SetHeight(34 + bodyH)

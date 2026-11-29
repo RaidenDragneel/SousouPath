@@ -36,6 +36,15 @@ local function GetPlayerPos()
   local ui = C_Map.GetBestMapForUnit("player")
   if not ui then return nil end
   local z = OFA.uiToZone and OFA.uiToZone[ui]
+  -- a cave, a building or a district with its own map: use the zone it belongs to (parent maps)
+  local guard = 0
+  while not z and C_Map.GetMapInfo and guard < 4 do
+    local info = safe(C_Map.GetMapInfo, ui)
+    local parent = type(info) == "table" and info.parentMapID
+    if not parent or parent == 0 then break end
+    ui, guard = parent, guard + 1
+    z = OFA.uiToZone and OFA.uiToZone[ui]
+  end
   if not z then return nil, ui end
   local p = C_Map.GetPlayerMapPosition(ui, "player")
   if not p then return nil, ui end
@@ -203,7 +212,7 @@ function OFA.BuildContext()
   local maxq
   if C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept then maxq = safe(C_QuestLog.GetMaxNumQuestsCanAccept) end
   ctx.logMax = (type(maxq) == "number" and maxq > 0) and maxq or (MAX_QUESTS or 20)
-  ctx.logUsed = U.count(ctx.active) + (ctx.unknown or 0)
+  ctx.logUsed = U.count(ctx.active)          -- every quest of the log (those outside the database are in it too)
   return ctx
 end
 
@@ -298,6 +307,7 @@ function OFA.LightRefresh()
     return
   end
   ctx.active, ctx.xpOverride, ctx.unknown = active, override, unknown
+  ctx.logUsed = U.count(active)
   ctx.xp, ctx.xpMax = UnitXP("player") or ctx.xp, UnitXPMax("player") or ctx.xpMax
   OFA.lightRefreshes = (OFA.lightRefreshes or 0) + 1
   if OFA.UI then OFA.UI.Refresh() end

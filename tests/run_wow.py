@@ -245,7 +245,7 @@ FIRE('QUEST_ACCEPTED')
 -- the accepted quest and its counter are visible right away, on the stop shown (no browsing)
 local t0 = txt():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
 assert(t0:find('3/10'), 'accepted quest with its counter must be visible without browsing: ' .. t0)
-print('   box with an accepted quest: ' .. (t0:find('LATER ON THE ROUTE') and 'Later on the route section' or 'quest in the current stop'))
+print('   box with an accepted quest: ' .. (t0:find('IN YOUR QUEST LOG') and 'quest log section' or 'quest in the current stop'))
 -- icon circles (20 px) never touch: every row with a circle is at least 24 px tall
 for _, h in ipairs(SousouPath.UI.CircleRowHeights()) do assert(h >= 24, 'row with an icon circle too short: ' .. h) end
 assert(#SousouPath.UI.CircleRowHeights() > 0, 'expected rows with icon circles in style A')
@@ -443,7 +443,9 @@ FIRE('QUEST_LOG_UPDATE'); SousouPath.Recompute()
 SousouPath.Guide.browse = 0
 SousouPath.UI.Refresh()
 local t = SousouPath.UI.VisibleText()
-assert(t:find('Quest log 19/20'), 'log warning expected: ' .. t)
+-- the route itself says which grey quests to abandon (the generic warning only when it has none coming)
+assert(t:find('Quest log full: abandon') or t:find('Quest log 19/20'), 'log warning expected: ' .. t)
+assert(not (t:find('Quest log full: abandon') and t:find('Quest log 19/20')), 'one instruction, not two: ' .. t)
 local old = SousouPath.UI.OldQuests(SousouPath.ctx, SousouPath.plan)
 assert(#old >= 10, 'old grey quests to abandon: ' .. #old)
 STATE.level = 3; STATE.mapID = 1429; STATE.log = {}; STATE.completed = {[783] = true, [7] = true}
@@ -993,8 +995,74 @@ A.Tick()
 txt = {}
 for _, fr in ipairs(frames) do if type(fr.text) == 'string' then txt[#txt + 1] = fr.text end end
 assert(table.concat(txt, ' | '):find('Take the skycutter'), 'at the dock: take the skycutter')
+-- then in Stormwind: to the harbor for the boat to Darkshore
+STATE.mapID = 1453; STATE.x = 0.5124; STATE.y = 0.8573
+A.Tick()
+txt = {}
+for _, fr in ipairs(frames) do if type(fr.text) == 'string' then txt[#txt + 1] = fr.text end end
+assert(table.concat(txt, ' | '):find('Boat to Darkshore %(Stormwind Harbor%)'), 'Stormwind: to the harbor: ' .. table.concat(txt, ' | '))
 A.SetGoal(nil)
 STATE.race = 1; STATE.raceToken = nil; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+""")
+
+run("arrow never disappears: every place you can be, every kind of goal", """
+local OFA, A = SousouPath, SousouPath.Arrow
+SousouPathDB.arrow = true; SousouPathDB.shown = true
+STATE.facing = 0
+-- continents like the game: Eastern Kingdoms, Kalimdor, Zephras Isle on its own map
+local CONT = { E = 1, K = 2 }
+local oldW, oldInfo = C_Map.GetWorldPosFromMapPos, C_Map.GetMapInfo
+local function zoneOfUi(ui) for z, Z in pairs(OFA.Zones) do if Z.ui == ui then return z, Z end end end
+C_Map.GetWorldPosFromMapPos = function(ui, v)
+  local z, Z = zoneOfUi(ui)
+  local c = Z and (Z.race and 3 or CONT[Z.cont]) or 9
+  return c, CreateVector2D(-v.y * 3000 + ui, -v.x * 3000)
+end
+-- a cave with its own map (Fargodeep Mine) inside Elwynn
+C_Map.GetMapInfo = function(ui) if ui == 99001 then return { mapID = 99001, parentMapID = 1429 } end return { mapID = ui, parentMapID = 0 } end
+local places = {
+  { 'Elwynn', 1429, 0.48, 0.42 }, { 'Fargodeep Mine (cave map)', 99001, 0.40, 0.80 }, { 'Stormwind', 1453, 0.51, 0.85 },
+  { 'Darkshore', 1439, 0.36, 0.45 }, { 'Zephras Isle', 2521, 0.62, 0.74 }, { 'Durotar', 1411, 0.50, 0.40 },
+  { 'unknown map (instance)', 88888, 0.5, 0.5 },
+}
+local goals = {
+  { z = 12, x = 40, y = 60, text = 'Turn in X' },
+  { z = 40, x = 56, y = 52, text = 'Talk to Thor' },
+  { z = 148, x = 36, y = 45, text = 'Pick up Bashal Aran' },
+  { z = 33, x = 30, y = 30, text = 'Kill raptors', spots = { {30, 30}, {32, 31} } },
+  { z = 16593, x = 62, y = 72, text = 'Back to Zephras' },
+  { z = 440, x = 50, y = 28, text = 'Tanaris step' },
+  { text = 'Use your Hearthstone', sub = 'back to Innkeeper Farley' },
+}
+local bad = {}
+for _, pl in ipairs(places) do
+  STATE.mapID, STATE.x, STATE.y = pl[2], pl[3], pl[4]
+  for _, g0 in ipairs(goals) do
+    local g = {}
+    for k, v in pairs(g0) do g[k] = v end
+    A.SetGoal(g); A.Tick()
+    local s = A.Shown()
+    local useful = s.frame and s.label ~= '' and (s.arrow or s.ring or s.sub ~= '' or s.dist ~= '')
+    if not useful then bad[#bad + 1] = pl[1] .. ' -> ' .. g0.text .. ' [' .. s.label .. '|' .. s.sub .. '|' .. s.dist .. ']' end
+  end
+end
+assert(#bad == 0, 'the arrow shows nothing useful: ' .. table.concat(bad, '; '))
+-- the cave counts as Elwynn: a direction, not just text
+STATE.mapID, STATE.x, STATE.y = 99001, 0.40, 0.80
+A.SetGoal({ z = 12, x = 40, y = 60, text = 'Turn in X' }); A.Tick()
+assert(A.Shown().arrow or A.Shown().ring, 'inside a cave map: the arrow still points')
+C_Map.GetWorldPosFromMapPos, C_Map.GetMapInfo = oldW, oldInfo
+-- box collapsed: the arrow still follows the step
+SousouPathCharDB.route = nil; OFA.Route.building = nil
+STATE.mapID, STATE.x, STATE.y = 1429, 0.48, 0.42
+OFA.Recompute(); OFA.Route.Finish(); OFA.Recompute(); OFA.Guide.snap = nil
+SousouPathFrame.collapsed = true
+A.SetGoal(nil)
+OFA.UI.Refresh()
+assert(A.Shown().frame and A.Shown().label ~= '', 'box collapsed: the arrow still shows the step')
+SousouPathFrame.collapsed = false; OFA.UI.Refresh()
+A.SetGoal(nil)
+STATE.mapID, STATE.x, STATE.y = 1429, 0.48, 0.42
 """)
 
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")

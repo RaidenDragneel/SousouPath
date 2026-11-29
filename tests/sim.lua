@@ -783,5 +783,60 @@ do
   print(string.format("teleports: warrior %.0f min, mage %.0f min (20 -> 26, same zones)", hw / 60, hm / 60))
 end
 
+-- a log already over the limit (e.g. 41/40) must not block the bundles that only finish quests, and must not make
+-- the route abandon quests that are still worth doing
+do
+  local act, n = {}, 0
+  for _, q in ipairs(OFA.Router.all) do
+    if n >= 41 then break end
+    if q.P and (q.P.z == 40 or q.P.z == 12) and (q.lvl or 0) >= 9 and (q.lvl or 0) <= 14 and not q.pre and not q.preAll and not q.inst
+       and not q.races and not q.classes then
+      act[q.id] = { complete = false }; n = n + 1
+    end
+  end
+  local c = makeCtx({ level = 12, pos = { z = 40, x = 56, y = 47 }, zones = { [40] = true, [12] = true }, active = act })
+  c.logMax, c.logUsed = 40, n
+  local p = OFA.Router.Plan(c, 60)
+  local turned, droppedGood = 0, 0
+  for _, s in ipairs(p.steps) do
+    if s.kind == "turnin" then turned = turned + 1 end
+    if s.kind == "abandon" and (s.qlvl or 0) >= 12 - OFA.Router.GreenRange(12) then droppedGood = droppedGood + 1 end
+  end
+  check(turned > 0, "log over the limit: the route still finishes the quests in it (" .. n .. " in the log)")
+  check(droppedGood == 0, "log over the limit: no quest worth doing is abandoned (" .. droppedGood .. ")")
+end
+
+-- a level 58 that played elsewhere: a log of 38 quests of all levels and zones (like a real character). The whole
+-- route: reaches 60, the log never goes over the limit, only grey quests (or ones it cannot do) are abandoned
+do
+  local act, n, rnd = {}, 0, 7
+  for _, q in ipairs(OFA.Router.all) do
+    rnd = (rnd * 1103515245 + 12345) % 2147483648
+    if n < 38 and q.P and (q.lvl or 0) >= 38 and (q.lvl or 0) <= 58 and not q.races and not q.classes and rnd % 7 == 0
+       and (not q.fac or q.fac == "A") then
+      act[q.id] = { complete = (rnd % 3 == 0) }; n = n + 1
+    end
+  end
+  local c = makeCtx({ level = 58, pos = { z = 440, x = 51, y = 29 }, zones = OFA.ZonePicker.Path(1, "A", 58), active = act })
+  c.logMax, c.logUsed, c.autoZones = 40, n, true
+  local st = OFA.Sim.New(c)
+  while not OFA.Sim.Advance(st) do end
+  local log, peak, ab, abGood = n, n, 0, 0
+  local lv = 58
+  for _, r in ipairs(st.steps) do
+    if r[1] == "pickup" then log = log + 1 elseif r[1] == "turnin" or r[1] == "abandon" then log = log - 1 end
+    if log > peak then peak = log end
+    if r[1] == "abandon" then
+      ab = ab + 1
+      local q = OFA.Data.quests[r[2]]
+      if q and (q.lvl or 0) >= (r[6] or 58) - OFA.Router.GreenRange(r[6] or 58) and not q.inst then abGood = abGood + 1 end
+    end
+  end
+  print(string.format("level 58 with %d quests in the log: %.1f h to 60, log peak %d, abandoned %d (%d not grey)", n, st.seconds / 3600, peak, ab, abGood))
+  check(st.ctx.level >= 60, "level 58 character reaches 60")
+  check(peak <= 40, "level 58 character: the log never goes over the limit (" .. peak .. ")")
+  check(abGood <= 2, "level 58 character: quests still worth doing are not abandoned (" .. abGood .. ")")
+end
+
 if fails > 0 then error(fails .. " checks failed") end
 print("ALL CHECKS OK")
