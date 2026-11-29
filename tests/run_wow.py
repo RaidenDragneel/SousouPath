@@ -1085,6 +1085,31 @@ assert(frames > 5, 'the build must be cut in slices: ' .. frames)
 assert(#a.steps == #b.steps and math.abs(a.seconds - b.seconds) < 1, string.format('same route with slices: %d/%d steps, %.0f/%.0f s', #a.steps, #b.steps, a.seconds, b.seconds))
 """)
 
+run("quest started by an item: kill the creature, loot the item, use it", """
+local OFA, Rt, UB = SousouPath, SousouPath.Route, SousouPath.UseItem
+local q = OFA.Data.quests[91740]
+assert(q and q.P and q.s.drop == "Croaky's Head" and q.s.n == 'Croaky', [[Croaky's Head starts at Croaky]])
+STATE.level = 11; STATE.mapID = 1429; STATE.x = q.P.x / 100; STATE.y = q.P.y / 100
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 11, toLevel = 12, hours = 1, added = {}, known = {}, steps = {
+  { 'pickup', 91740, q.P.z, q.P.x, q.P.y, 11, 1, 30 },
+  { 'turnin', 91740, q.F.z, q.F.x, q.F.y, 11, 2, 300, 880 },
+} }
+Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+local t = OFA.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t:find('Kill Croaky') and t:find([[Loot "Croaky's Head" and use it]], 1, true), 'box: kill, loot, use: ' .. t)
+-- looted: the button uses the item
+STATE.items = { [q.s.item] = 1 }; STATE.useSpell = { [q.s.item] = 'Begin quest' }
+OFA.Recompute()
+assert(UB.frame:IsShown() and UB.frame:GetAttribute('item') == 'item:' .. q.s.item, 'button: the item that starts the quest')
+STATE.items = {}; STATE.useSpell = {}
+SousouPathCharDB.route = nil; STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+STATE.completed = {[783] = true, [7] = true}
+FIRE('QUEST_LOG_UPDATE')
+""")
+
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")
 print("saved positions:", lua.eval("tostring(SousouPathDB.arrowPos ~= nil) .. ' ' .. tostring(SousouPathDB.pos ~= nil)"))
 run("no automatic Blizzard map pin by default", """

@@ -421,6 +421,7 @@ local function fillStopRow(row, item, ctx)
   if s.kind == "pickup" then
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
     sub = s.turn and ("Turn in to: " .. s.turn) or ""
+    if q and q.s and q.s.drop then sub = "Starts with \"" .. q.s.drop .. "\" (" .. (q.s.dk == "obj" and "open it" or "kill it") .. ")" end
   elseif s.kind == "objective" then
     local objs = act and act.objectives
     if objs and objs[1] then
@@ -986,7 +987,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.9  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v1.0.10  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win

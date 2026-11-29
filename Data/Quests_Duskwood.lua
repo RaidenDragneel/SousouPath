@@ -98,3 +98,5 @@ Q[96138]={f={n="Sirra Von'Indi",x=72.62,y=47.62,z=10},fac="A",lvl=30,min=18,name
 Q[96139]={f={n="Sirra Von'Indi",x=72.62,y=47.62,z=10},fac="A",lvl=23,min=18,name="The Valor Family",o={{c={21.13,55.6},id=281046,name="Raven Hill Tome",p={{21.13,55.6}},t="item"}},oz=10,races=4294967373,s={n="Sirra Von'Indi",x=72.62,y=47.62,z=10},txt="Search Raven Hill for anything of interest and return to Sirra Von'Indi in Darkshire.",xp=1400}
 Q[98372]={f={n="Night Watch Guard",x=20.9,y=34.4,z=10},lvl=60,min=1,name="An Unfortunate End",o={},s={n="Night Watch Guard",x=20.9,y=34.4,z=10}}
 Q[99267]={f={n="Night Watch Guard",x=20.9,y=34.4,z=10},lvl=60,min=1,name="An Unfortunate End",o={},races=4294967373,s={n="Night Watch Guard",x=20.9,y=34.4,z=10}}
+-- added from QuestieDB 1.1.7 (Forever)
+Q[95771]={classes=2,f={n="Ada Gelhardt",x=4.39,y=28.4,z=10},fac="A",lvl=10,min=6,name="A Taste of Darkness",o={},races=4294967373,s={n="Ada Gelhardt",x=4.39,y=28.4,z=10}}

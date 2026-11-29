@@ -20,6 +20,8 @@ function UI.StepParts(s)
   if s.kind == "pickup" then
     p.action, p.quest, p.lvl, p.npc = L.take, s.name, s.qlvl, s.who
     p.extra = s.turn and L.deliver_to:format(s.turn) or nil
+    local q = OFA.Data.quests[s.q or 0]
+    if q and q.s and q.s.drop then p.extra = "starts with \"" .. q.s.drop .. "\" (" .. (q.s.n or "?") .. ")" end
   elseif s.kind == "objective" then
     p.action, p.quest, p.lvl = OFA.QuestList.ObjectiveVerb(OFA.Data.quests[s.q or 0]), s.name, s.qlvl
     p.extra = (s.what and s.what ~= "") and s.what or nil
@@ -460,7 +462,9 @@ local function arrowGoalFor(it, ctx, pos)
     return d and { z = d.entrance.z, x = d.entrance.x, y = d.entrance.y, text = "Dungeon: " .. d.name }
   end
   if not q then return nil end
-  if it.kind == "pickup" and q.P then
+  if it.kind == "pickup" and q.P and q.s and q.s.drop then
+    return { z = q.P.z, x = q.P.x, y = q.P.y, text = (q.s.dk == "obj" and "Open " or "Kill ") .. q.s.n .. ": " .. q.s.drop }
+  elseif it.kind == "pickup" and q.P then
     return { z = q.P.z, x = q.P.x, y = q.P.y, text = "Pick up " .. Q .. q.name .. OFFC }
   elseif it.kind == "turnin" and q.F then
     return { z = q.F.z, x = q.F.x, y = q.F.y, text = "Turn in " .. Q .. q.name .. OFFC }
@@ -601,7 +605,16 @@ function UI.Refresh()
         local isCurrent = (not done) and (not current) and idx == 1
         if isCurrent then current = it end
         local dimc = done and Th.dim2 or nil
-        if (it.kind == "pickup" or it.kind == "turnin") and q then
+        if it.kind == "pickup" and q and q.s and q.s.drop then
+          -- a quest started by an item: get the item (kill the creature / open the object), then use it
+          lastWho = nil
+          local pt = q.P
+          y = put(y, { icon = q.s.dk == "obj" and "pin" or "kill", iconColor = q.s.dk == "obj" and Th.gold or Th.npc,
+            text = (q.s.dk == "obj" and "Open " or "Kill ") .. Th.NPC .. (q.s.n or "?") .. "|r", size = 13,
+            right = whereText(pt), hl = false, target = pt })
+          y = put(y, { indent = 19, text = "Loot \"" .. q.s.drop .. "\" and use it: " .. questName(q, ctx), color = dimc,
+            box = done, accent = isCurrent, q = q, state = "todo", target = pt })
+        elseif (it.kind == "pickup" or it.kind == "turnin") and q then
           local who = it.kind == "pickup" and (q.s and q.s.n) or (q.f and q.f.n)
           local pt = it.kind == "pickup" and q.P or q.F
           if who and who ~= lastWho then
@@ -714,7 +727,9 @@ function UI.Refresh()
             local function npc(name, p)
               if name and p and not mn[name] then mn[name] = { z = p.z, x = p.x, y = p.y }; keys[#keys + 1] = "n" .. name end
             end
-            if it.kind == "pickup" and q then npc(q.s and q.s.n, q.P)
+            if it.kind == "pickup" and q and q.s and q.s.drop then
+              if q.s.dk ~= "obj" and q.s.n and not mm[q.s.n] then mm[q.s.n] = true; keys[#keys + 1] = "m" .. q.s.n end
+            elseif it.kind == "pickup" and q then npc(q.s and q.s.n, q.P)
             elseif it.kind == "turnin" and q then npc(q.f and q.f.n, q.F)
             elseif it.kind == "bind" then npc(it.inn, it)
             elseif it.kind == "flight" then npc(it.who, it)

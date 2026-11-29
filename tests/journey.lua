@@ -5,6 +5,7 @@ local order = { "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/XP.l
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
 order[#order + 1] = "Data/Paths.lua"
+order[#order + 1] = "Data/ItemStarts.lua"
 for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua" }) do
   order[#order + 1] = f
 end

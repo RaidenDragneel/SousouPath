@@ -6,6 +6,7 @@ local order = {
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
 order[#order + 1] = "Data/Paths.lua"
+order[#order + 1] = "Data/ItemStarts.lua"
 for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua", "Core/FlightPoints.lua", "Core/Hearth.lua" }) do
   order[#order + 1] = f
 end
@@ -728,7 +729,8 @@ do
   -- hearthstone: every use follows a bind, the cooldown is respected, times never go back, it saves time
   local bound, lastUse, prevT, nb, nh, bad = false, nil, 0, 0, 0, 0
   for _, r in ipairs(st.steps) do
-    if (r[8] or 0) + 1 < prevT then bad = bad + 1; print("  time back", _, r[1], r[8], prevT) end
+    if (r[8] or 0) + 1 < prevT then bad = bad + 1; print("  time back", _, r[1], r[8], prevT)
+      for k = math.max(1, _ - 3), math.min(#st.steps, _ + 1) do local x = st.steps[k]; print("     ", k, x[1], x[2], x[3], x[8], x[10]) end end
     prevT = r[8] or prevT
     if r[1] == "bind" then bound = true; nb = nb + 1; check(r[10] ~= nil, "bind step names the innkeeper") end
     if r[1] == "hearth" then

@@ -53,6 +53,9 @@ function UB.Pick(stop, plan, ctx)
   local first = stop and stop.items and stop.items[1]
   if first and first.kind == "hearth" and not first.done and itemCount(6948) > 0 then return 6948, nil end
   for _, it in ipairs((stop and stop.items) or {}) do
+    -- a quest started by an item you just looted: the button uses it (it opens the quest)
+    local q = it.kind == "pickup" and it.q and OFA.Data.quests[it.q]
+    if q and q.s and q.s.drop and q.s.item and not ctx.active[it.q] and itemCount(q.s.item) > 0 then return q.s.item, it.q end
     local id = it.kind ~= "abandon" and try(it.q)
     if id then return id, it.q end
   end

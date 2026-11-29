@@ -61,8 +61,11 @@ function FP.Apply(steps, opts)
     for _, m in ipairs(insertAt[i] or {}) do
       local before = steps[i - 1]
       local t0 = (before and before[8] or 0) + shift
+      -- you are at the flight master after the trip from the step before (the rest of the route is later by the detour)
+      R.SetLevel(r[6] or 1)
+      local arrive = before and R.travel({ z = before[3], x = before[4], y = before[5] }, m) or 0
       shift = shift + extraOf[m]
-      out[#out + 1] = { "flight", nil, m.z, m.x, m.y, r[6], r[7], math.floor(t0 + extraOf[m] + 0.5), nil, m.name }
+      out[#out + 1] = { "flight", nil, m.z, m.x, m.y, r[6], r[7], math.floor(t0 + arrive + TALK + 0.5), nil, m.name }
     end
     out[#out + 1] = { r[1], r[2], r[3], r[4], r[5], r[6], r[7], math.floor((r[8] or 0) + shift + 0.5), r[9], r[10], r[11] }
   end

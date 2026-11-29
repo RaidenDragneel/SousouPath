@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.10
+**Quests started by an item**
+- Quests that start from an item you loot or find (e.g. Croaky's Head, Elmpaw's Head, Cortello's Riddle, The
+  Admiral's Orders) are now part of the route when the item comes from a known place: a named creature or an object
+  (a bottle, a chest). The box says "Kill Croaky" / "Open Half-Buried Bottle", then "Loot <item> and use it": the
+  quest item button shows the item as soon as it is in your bags. 41 quests; before they were never in the route.
+  Items that drop at random from many creatures, and rares that are not always there, are left out.
+- When the item comes from an elite, the quest counts as an elite quest (only with "Include elite quests").
+
+**Data**
+- Quest data updated to QuestieDB 1.1.7 (Forever): 56 new quests (Riverglades, Stranglethorn, Tanaris,
+  Moonglade, "Swift as the Wind"...), 115 more quests with a usable quest item, new vendors.
+- Recommended paths computed again with the new data.
+- Fixed: a "Unlock the flight point" step could show a time before the step that comes before it.
+
 ## 1.0.9
 **Performance**
 - The route build no longer freezes the game: it runs in slices of about 8 ms per frame (25 ms while the wizard

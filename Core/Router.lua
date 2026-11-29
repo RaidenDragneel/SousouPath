@@ -215,6 +215,12 @@ function R.Prepare()
   for id in pairs(R.NOT_LEVELING) do OFA.Data.quests[id] = nil end
   for id, q in pairs(OFA.Data.quests) do
     q.id = id
+    -- a quest started by an item (Croaky's Head...): picked up where the item comes from (Data/ItemStarts.lua)
+    local drop = q.s and not q.s.x and q.s.item and OFA.ItemStarts and OFA.ItemStarts[id]
+    if drop then
+      q.s = { n = drop.n, z = drop.z, x = drop.x, y = drop.y, item = q.s.item, drop = drop.item, dk = drop.k }
+      if drop.elite then q.elite = true end         -- the item comes from an elite: a group, like elite quests
+    end
     q.P = (q.s and q.s.x) and q.s or nil
     q.F = (q.f and q.f.x) and q.f or nil
     -- level missing in the database (0): never "your level"; use the minimum level and the zone's level range
@@ -314,7 +320,7 @@ function R.eligible(q, ctx, sim, opts)
   local lvl = sim.lvl
   if sim.completed[q.id] or sim.active[q.id] or ctx.ignored[q.id] then return false end
   if not q.P then return false end
-  if q.s and q.s.item then return false end
+  if q.s and q.s.item and not q.s.drop then return false end    -- started by an item: only with a known source
   if (q.min or 1) > lvl then return false end
   if q.maxl and lvl > q.maxl then return false end
   local ql = q.lvl
