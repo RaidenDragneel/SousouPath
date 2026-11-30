@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 SousouPath = OFA                       -- reachable from /dump SousouPath
 local U = OFA.Util
 
@@ -112,7 +113,7 @@ function OFA.ReadFlights()
     if #names > 0 then
       OFA.flightsNew = OFA.flightsNew or {}
       for _, n in ipairs(names) do OFA.flightsNew[#OFA.flightsNew + 1] = n end
-      say(string.format("new flight points the route did not count on: %s. Recalculate the route to use them (window button or /sp replan).",
+      say(string.format(Tr("new flight points the route did not count on: %s. Recalculate the route to use them (window button or /sp replan)."),
         table.concat(names, ", ")))
     end
   end
@@ -174,6 +175,9 @@ function OFA.BuildContext()
   ctx.raceBit = OFA.RaceBit(raceID, faction)
   ctx.classBit = 2 ^ ((classID or 1) - 1)
   ctx.classID = classID
+  -- level of your last visit to the class trainer (the route plans the next one from there)
+  local tl = SousouPathCharDB and SousouPathCharDB.trainedAt
+  ctx.trainedAt = (type(tl) == "number" and tl <= (ctx.level or 1)) and tl or nil
   ctx.pos = GetPlayerPos()
   ctx.zones = DB.zones
   -- ignored quests: the saved ones + those skipped this session (Skip button)
@@ -278,11 +282,12 @@ function OFA.Recompute()
   if ok and not plan then ok, plan = pcall(OFA.ZonePicker.PlanAuto, ctx, 30, SousouPathDB.autoZones ~= false) end
   if not ok then
     OFA.lastError = plan
-    if not errorShown then errorShown = true; say("planner error: " .. tostring(plan)) end
+    if not errorShown then errorShown = true; say(Tr("planner error: ") .. tostring(plan)) end
     return
   end
   local ok2, sug = pcall(OFA.Advisor.Suggest, ctx)
   OFA.ctx, OFA.plan, OFA.suggestion = ctx, plan, ok2 and sug or nil
+  OFA.Guide.NoteRoute(GetTime and GetTime() or 0, plan)
   OFA.lastSig = logSignature(ctx)
   pcall(OFA.Guide.Update, ctx, plan)
   OFA.planMs = (debugprofilestop and (debugprofilestop() - t0)) or 0
@@ -360,12 +365,25 @@ end
 ---------------------------------------------------------------- slash
 local handlers = {}
 
+handlers.lang = function(arg)
+  arg = (arg or ""):lower()
+  local map = { auto = "auto", en = "enUS", it = "itIT", de = "deDE", fr = "frFR", es = "esES" }
+  local code = map[arg]
+  if not code then
+    say(Tr("usage: /sp lang auto|en|it|de|fr|es  - now: ") .. ((SousouPathDB.lang) or "auto"))
+    return
+  end
+  SousouPathDB.lang = code
+  OFA.ApplyLanguage()
+  say(Tr("language of the texts changed: type /reload to apply it everywhere"))
+end
+
 handlers.marks = function(arg)
   arg = (arg or ""):lower()
   local on
   if arg == "on" then on = true elseif arg == "off" then on = false else on = SousouPathDB.marks == false end
   if OFA.Marks then OFA.Marks.Toggle(on) else SousouPathDB.marks = on end
-  say("markers over the NPCs and mobs of the step: " .. (on and "on" or "off"))
+  say(Tr("markers over the NPCs and mobs of the step: ") .. (on and Tr("on") or Tr("off")))
 end
 
 handlers.dungeons = function(arg)
@@ -373,7 +391,7 @@ handlers.dungeons = function(arg)
   if arg == "on" then SousouPathDB.dungeons = true
   elseif arg == "off" then SousouPathDB.dungeons = false
   else SousouPathDB.dungeons = not (SousouPathDB.dungeons ~= false) end
-  say("dungeon quests in the route: " .. (SousouPathDB.dungeons ~= false and "yes" or "no"))
+  say(Tr("dungeon quests in the route: ") .. (SousouPathDB.dungeons ~= false and Tr("yes") or Tr("no")))
   OFA.Recompute()
 end
 
@@ -387,10 +405,10 @@ handlers.zone = function(arg)
   end
   if cmd == "add" or cmd == "remove" then
     local a = resolve(rest)
-    if not a then say("unknown zone. Use /sp zones"); return end
+    if not a then say(Tr("unknown zone. Use /sp zones")); return end
     SousouPathDB.zones[a] = (cmd == "add") or nil
   elseif cmd == "" then
-    say("usage: /sp zone <name...>  or  /sp zone add|remove <name>")
+    say(Tr("usage: /sp zone <name...>  or  /sp zone add|remove <name>"))
     return
   else
     local set, any = {}, false
@@ -398,10 +416,10 @@ handlers.zone = function(arg)
       local a = resolve(word)
       if a then set[a] = true; any = true end
     end
-    if not any then say("no zone recognized. Use /sp zones"); return end
+    if not any then say(Tr("no zone recognized. Use /sp zones")); return end
     SousouPathDB.zones = set
   end
-  say("zones: " .. describeZones())
+  say(Tr("zones: ") .. describeZones())
   OFA.Recompute()
 end
 
@@ -415,7 +433,7 @@ end
 
 handlers.skip = function()
   local st = OFA.Guide.Shown()
-  if not st then say("no stop to skip"); return end
+  if not st then say(Tr("no stop to skip")); return end
   local n = 0
   for _, it in ipairs(st.items) do
     if not (OFA.ctx and OFA.Guide.ItemDone(it, OFA.ctx)) then
@@ -429,7 +447,7 @@ handlers.skip = function()
     end
   end
   OFA.Guide.snap = nil
-  say(string.format("stop skipped (%d steps) until /reload; /sp unskip to bring it back", n))
+  say(string.format(Tr("stop skipped (%d steps) until /reload; /sp unskip to bring it back"), n))
   OFA.Recompute()
 end
 
@@ -437,7 +455,7 @@ handlers.unskip = function()
   OFA.sessionSkip = {}
   SousouPathDB.ignored = {}
   SousouPathDB.ignoredDungeons = {}
-  say("ignored quests and dungeons restored")
+  say(Tr("ignored quests and dungeons restored"))
   OFA.Recompute()
 end
 
@@ -446,14 +464,14 @@ handlers.elite = function(arg)
   if arg == "on" then SousouPathDB.allowElite = true
   elseif arg == "off" then SousouPathDB.allowElite = false
   else SousouPathDB.allowElite = not SousouPathDB.allowElite end
-  say("elite quests: " .. (SousouPathDB.allowElite and "included" or "excluded"))
+  say(Tr("elite quests: ") .. (SousouPathDB.allowElite and Tr("included") or Tr("excluded")))
   OFA.Recompute()
 end
 
 handlers.plan = function()
-  if not OFA.plan then say("no plan"); return end
+  if not OFA.plan then say(Tr("no plan")); return end
   local p = OFA.plan
-  say(string.format("plan: %d steps, level %d->%d, ~%s", #p.steps, p.startLevel, p.endLevel, U.fmtTime(p.seconds)))
+  say(string.format(Tr("plan: %d steps, level %d->%d, ~%s"), #p.steps, p.startLevel, p.endLevel, U.fmtTime(p.seconds)))
   for i = 1, math.min(10, #p.steps) do
     local a, b = OFA.UI.StepText(p.steps[i])
     say(i .. ". " .. a .. (b and (" - " .. b) or ""))
@@ -464,21 +482,21 @@ handlers.where = function()
   local pos, ui = GetPlayerPos()
   local build = select(4, GetBuildInfo())
   if pos then
-    say(string.format("uiMapID %s, zone %s (%s), x=%.1f y=%.1f, build %s", tostring(ui), tostring(pos.z), OFA.Zones[pos.z].name, pos.x, pos.y, tostring(build)))
+    say(string.format(Tr("uiMapID %s, zone %s (%s), x=%.1f y=%.1f, build %s"), tostring(ui), tostring(pos.z), OFA.Zones[pos.z].name, pos.x, pos.y, tostring(build)))
   else
-    say("uiMapID " .. tostring(ui) .. " (not a supported zone), build " .. tostring(build))
+    say("uiMapID " .. tostring(ui) .. Tr(" (not a supported zone), build ") .. tostring(build))
   end
 end
 
 handlers.debug = function()
   local n = 0
   for _ in pairs(OFA.Data.quests) do n = n + 1 end
-  say(string.format("quests in DB: %d | plan: %d steps in %.1f ms | log quests not in DB: %d",
+  say(string.format(Tr("quests in DB: %d | plan: %d steps in %.1f ms | log quests not in DB: %d"),
     n, OFA.plan and #OFA.plan.steps or 0, OFA.planMs or 0, OFA.ctx and OFA.ctx.unknown or 0))
-  say(string.format("route recomputes: %d | light refreshes: %d", OFA.recomputes or 0, OFA.lightRefreshes or 0))
-  if OFA.lastError then say("last error: " .. tostring(OFA.lastError)) end
+  say(string.format(Tr("route recomputes: %d | light refreshes: %d"), OFA.recomputes or 0, OFA.lightRefreshes or 0))
+  if OFA.lastError then say(Tr("last error: ") .. tostring(OFA.lastError)) end
   if OFA.ctx then
-    say(string.format("level %d, route: %s, zones: %s, completed: %d, in log: %d",
+    say(string.format(Tr("level %d, route: %s, zones: %s, completed: %d, in log: %d"),
       OFA.ctx.level, OFA.ctx.profile.name, describeZones(), U.count(OFA.ctx.completed), U.count(OFA.ctx.active)))
   end
 end
@@ -487,23 +505,23 @@ handlers.dungeon = function(arg)
   local s = OFA.suggestion
   if (arg or ""):lower() == "ignore" and s then
     SousouPathDB.ignoredDungeons[s.dungeon.id] = true
-    say("dungeon ignored: " .. s.dungeon.name)
+    say(Tr("dungeon ignored: ") .. s.dungeon.name)
     OFA.Recompute()
   elseif s then
-    say(string.format("%s: %d linked quests (%d in log). Entrance: zone %d (%.1f, %.1f)%s",
+    say(string.format(Tr("%s: %d linked quests (%d in log). Entrance: zone %d (%.1f, %.1f)%s"),
       s.dungeon.name, s.n, #s.active, s.dungeon.entrance.z, s.dungeon.entrance.x, s.dungeon.entrance.y,
-      s.dungeon.verify and " [to verify]" or ""))
+      s.dungeon.verify and Tr(" [to verify]") or ""))
   else
-    say("no dungeon recommended right now")
+    say(Tr("no dungeon recommended right now"))
   end
 end
 
 handlers.style = function(arg)
   local k = (arg or ""):upper()
   if OFA.Skin.Set(k) then
-    say("box style: " .. k .. " " .. OFA.Skin.LIST[k].name)
+    say(Tr("box style: ") .. k .. " " .. OFA.Skin.LIST[k].name)
   else
-    say("usage: /sp style A|B|C  (A Night, B Classic WoW, C Minimal glass) - now: " .. OFA.Skin.Key())
+    say(Tr("usage: /sp style A|B|C  (A Night, B Classic WoW, C Minimal glass) - now: ") .. OFA.Skin.Key())
   end
 end
 
@@ -520,14 +538,14 @@ handlers.pins = function(arg)
   elseif arg == "off" then P.map, P.minimap = false, false
   elseif arg == "debug" then
     local st = OFA.MapPins.Stats()
-    say(string.format("pins: %d computed, %d on map, %d on minimap, map hooked: %s%s", st.pins, st.world, st.mini, tostring(st.hooked), st.err and (" (error: " .. st.err .. ")") or ""))
+    say(string.format(Tr("pins: %d computed, %d on map, %d on minimap, map hooked: %s%s"), st.pins, st.world, st.mini, tostring(st.hooked), st.err and (" (error: " .. st.err .. ")") or ""))
     return
   else
-    say("usage: /sp pins on|off|map|minimap|debug  (map: " .. tostring(P.map) .. ", minimap: " .. tostring(P.minimap) .. ")")
+    say(Tr("usage: /sp pins on|off|map|minimap|debug  (map: ") .. tostring(P.map) .. ", minimap: " .. tostring(P.minimap) .. ")")
     return
   end
   OFA.MapPins.Refresh()
-  say(string.format("quest pins - map: %s, minimap: %s", P.map and "yes" or "no", P.minimap and "yes" or "no"))
+  say(string.format(Tr("quest pins - map: %s, minimap: %s"), P.map and Tr("yes") or Tr("no"), P.minimap and Tr("yes") or Tr("no")))
 end
 
 handlers.minimap = function(arg)
@@ -535,7 +553,7 @@ handlers.minimap = function(arg)
   local show
   if arg == "on" then show = true elseif arg == "off" then show = false else show = SousouPathDB.minimap.hide end
   OFA.Minimap.SetShown(show)
-  say("minimap button: " .. (show and "shown" or "hidden"))
+  say(Tr("minimap button: ") .. (show and Tr("shown") or Tr("hidden")))
 end
 
 handlers.lock = function(arg)
@@ -543,7 +561,7 @@ handlers.lock = function(arg)
   if arg == "on" then SousouPathDB.locked = true
   elseif arg == "off" then SousouPathDB.locked = false
   else SousouPathDB.locked = not SousouPathDB.locked end
-  say("positions " .. (SousouPathDB.locked and "locked" or "unlocked (drag the box and the arrow)"))
+  say(Tr("positions ") .. (SousouPathDB.locked and Tr("locked") or Tr("unlocked (drag the box and the arrow)")))
 end
 
 handlers.arrow = function(arg)
@@ -551,30 +569,30 @@ handlers.arrow = function(arg)
   if arg == "reset" then
     SousouPathDB.arrowPos = nil
     OFA.Arrow.Reanchor()
-    say("arrow re-attached to the box")
+    say(Tr("arrow re-attached to the box"))
   elseif arg == "off" or arg == "on" then
     SousouPathDB.arrow = (arg == "on")
     OFA.Recompute()
   else
-    say("usage: /sp arrow reset | on | off  (drag the arrow to move it)")
+    say(Tr("usage: /sp arrow reset | on | off  (drag the arrow to move it)"))
   end
 end
 handlers.show = function() OFA.UI.Show() end
 handlers.hide = function() OFA.UI.Hide() end
 handlers.replan = function()
-  OFA.Route.Rebuild("asked by you")
-  say("recalculating your route...")
+  OFA.Route.Rebuild(Tr("asked by you"))
+  say(Tr("recalculating your route..."))
 end
 
 handlers.reset = function()
   SousouPathDB = nil
-  say("settings reset: type /reload")
+  say(Tr("settings reset: type /reload"))
 end
 
 local function help()
-  say("commands: /sp (window) [show|hide (box)|config|plan|skip|unskip|replan|where|debug|lock|wizard|menu|minimap|pins]")
-  say("  /sp dungeons [on|off]   /sp zone <names>   /sp zones")
-  say("  /sp elite [on|off]   /sp dungeon [ignore]   /sp arrow reset   /sp style A|B|C   /sp reset")
+  say(Tr("commands: /sp (window) [show|hide (box)|config|plan|skip|unskip|replan|where|debug|lock|wizard|menu|minimap|pins|marks|lang]"))
+  say(Tr("  /sp dungeons [on|off]   /sp zone <names>   /sp zones"))
+  say(Tr("  /sp elite [on|off]   /sp dungeon [ignore]   /sp arrow reset   /sp style A|B|C   /sp reset"))
 end
 
 SLASH_SOUSOUPATH1 = "/sp"
@@ -586,7 +604,7 @@ SlashCmdList["SOUSOUPATH"] = function(msg)
     if OFA.Window then OFA.Window.Toggle("route") end
   elseif handlers[cmd] then
     local ok, err = pcall(handlers[cmd], rest)
-    if not ok then say("error: " .. tostring(err)) end
+    if not ok then say(Tr("error: ") .. tostring(err)) end
   else
     help()
   end
@@ -626,8 +644,8 @@ function OFA.ApplyDefaults()
       DB.zones = OFA.ZonePicker.Path(OFA.RaceID(), OFA.PlayerFaction, UnitLevel("player"))
       CDB.route = nil
       DB.wizardDone = nil
-      say("1.0.7: new recommended path (computed by the route builder): your zones were reset to it and the route is "
-        .. "rebuilt. The setup wizard opens so you can check it or change it.")
+      say(Tr("1.0.7: new recommended path (computed by the route builder): your zones were reset to it and the route is ")
+        .. Tr("rebuilt. The setup wizard opens so you can check it or change it."))
     end
   end
   if not DB.zones then
@@ -638,6 +656,7 @@ end
 
 local function init()
   SousouPathDB = SousouPathDB or {}
+  OFA.ApplyLanguage()                       -- the saved language of the texts (or the client's)
   SousouPathCharDB = SousouPathCharDB or {}
   local DB = SousouPathDB
   -- older versions kept these per account: drop them (each character gets its own wizard and zones)
@@ -680,21 +699,26 @@ frame:SetScript("OnEvent", function(self, event, arg1, ...)
     self:RegisterEvent("PLAYER_LOGIN")
   elseif event == "PLAYER_LOGIN" then
     OFA.ApplyDefaults()                    -- the character table is ready now (and complete for a new character)
+    -- names of the game in the client's language (non-English clients: read from the game, a few at a time)
+    if OFA.Names then
+      local ok, err = pcall(OFA.Names.Start)
+      if not ok then say(Tr("error: ") .. tostring(err)) end
+    end
     if OFA.UI then
       local ok, err = pcall(OFA.UI.Create)
-      if not ok then say("UI error: " .. tostring(err)) end
+      if not ok then say(Tr("UI error: ") .. tostring(err)) end
     end
     if OFA.Minimap then
       local ok, err = pcall(OFA.Minimap.Create)
-      if not ok then say("minimap button error: " .. tostring(err)) end
+      if not ok then say(Tr("minimap button error: ") .. tostring(err)) end
     end
     if OFA.BlizzOptions then
       local ok, err = pcall(OFA.BlizzOptions.Register)
-      if not ok then say("options panel error: " .. tostring(err)) end
+      if not ok then say(Tr("options panel error: ") .. tostring(err)) end
     end
     for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
       "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE",
-      "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "CHAT_MSG_SYSTEM", "TAXIMAP_OPENED" }) do
+      "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "CHAT_MSG_SYSTEM", "TAXIMAP_OPENED", "TRAINER_SHOW", "MERCHANT_SHOW" }) do
       self:RegisterEvent(e)
     end
     -- your own spells only (the Hearthstone): not every cast of every unit around you
@@ -720,6 +744,18 @@ frame:SetScript("OnEvent", function(self, event, arg1, ...)
     OFA.ReadFlights()               -- saved for the next route build (the route you follow does not change by itself)
     if OFA.Wizard and OFA.Wizard.OnFlights then OFA.Wizard.OnFlights() end
     if OFA.UI then OFA.UI.Refresh() end
+  elseif event == "TRAINER_SHOW" then
+    -- your class trainer (not a profession one): spells learned up to this level
+    local trade = IsTradeskillTrainer and safe(IsTradeskillTrainer)
+    if trade then return end
+    local lvl = UnitLevel("player")
+    if type(lvl) == "number" and not (issecretvalue and issecretvalue(lvl)) then SousouPathCharDB.trainedAt = lvl end
+    if OFA.ctx then
+      OFA.ctx.trainedAt = SousouPathCharDB.trainedAt
+      if OFA.Route.MarkTravel("train", OFA.ctx) then OFA.RequestRecompute(0.5) end
+    end
+  elseif event == "MERCHANT_SHOW" then
+    if OFA.ctx and OFA.Route.MarkTravel("vendor", OFA.ctx) then OFA.RequestRecompute(0.5) end
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     local unit, spellID = arg1, select(2, ...)
     if issecretvalue and (issecretvalue(unit) or issecretvalue(spellID)) then return end   -- hidden by the game

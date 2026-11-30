@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local R = OFA.Router
 local H = {}
 OFA.Hints = H
@@ -19,11 +20,11 @@ end
 
 -- "Teldrassil 56, 61  -  340 yd NE" (distance and direction only if you are in the same zone)
 function H.Where(pt, pos)
-  if not pt then return "coordinates unknown" end
+  if not pt then return Tr("coordinates unknown") end
   local t = string.format("%s %.0f, %.0f", zoneName(pt.z), pt.x, pt.y)
   if pos and pos.z == pt.z then
     local yd = R.dist(pos, pt)
-    if yd < 1e8 then t = t .. string.format("  -  %d yd %s", yd, H.Compass(pos, pt)) end
+    if yd < 1e8 then t = t .. string.format(Tr("  -  %d yd %s"), yd, H.Compass(pos, pt)) end
   end
   return t
 end
@@ -42,7 +43,7 @@ local function nearestPoint(o, zone, pos)
   return best
 end
 
-local VERB = { kill = "Kill", item = "Collect", obj = "Use / collect", trigger = "Reach" }
+local VERB = OFA.TT({ kill = "Kill", item = "Collect", obj = "Use / collect", trigger = "Reach" })
 
 -- Hints for a quest by state: "todo" (to pick up), "doing" (in progress), "ready" (to turn in).
 -- Returns a list of { text, tone } with tone = "npc" | "info" | "dim".
@@ -51,11 +52,11 @@ function H.Lines(q, state, ctx)
   local pos = ctx and ctx.pos
   local function add(text, tone) out[#out + 1] = { text = text, tone = tone or "info" } end
   if state == "todo" then
-    add("Pick it up from: " .. (q.s and q.s.n or "?"), "npc")
+    add(Tr("Pick it up from: ") .. (q.s and q.s.n or "?"), "npc")
     add(H.Where(q.P, pos))
-    if q.f and q.f.n then add("Then turn in to: " .. q.f.n .. "  (" .. zoneName(q.f.z) .. ")", "dim") end
+    if q.f and q.f.n then add(Tr("Then turn in to: ") .. q.f.n .. "  (" .. zoneName(q.f.z) .. ")", "dim") end
   elseif state == "ready" then
-    add("Turn it in to: " .. (q.f and q.f.n or "?"), "npc")
+    add(Tr("Turn it in to: ") .. (q.f and q.f.n or "?"), "npc")
     add(H.Where(q.F, pos))
   else
     local act = ctx and ctx.active and ctx.active[q.id]
@@ -66,26 +67,26 @@ function H.Lines(q, state, ctx)
       local cnt = objs and objs[i] and objs[i].have and objs[i].need and (objs[i].have .. "/" .. objs[i].need) or nil
       if not (objs and objs[i] and objs[i].done) then
         shown = shown + 1
-        add((VERB[o.t] or "Objective") .. ": " .. (o.name or "?") .. (cnt and ("  " .. cnt) or ""), "npc")
+        add((VERB[o.t] or Tr("Objective")) .. ": " .. (o.name or "?") .. (cnt and ("  " .. cnt) or ""), "npc")
         local pt = nearestPoint(o, q.oz, pos)
         if pt then
-          local extra = (o.p and #o.p > 1) and string.format("  (%d areas)", #o.p) or ""
+          local extra = (o.p and #o.p > 1) and string.format(Tr("  (%d areas)"), #o.p) or ""
           add(H.Where(pt, pos) .. extra)
         elseif q.inst and OFA.DungeonById[q.inst] then
-          add("Inside: " .. OFA.DungeonById[q.inst].name .. "  -  " .. H.Where(OFA.DungeonById[q.inst].entrance, pos))
+          add(Tr("Inside: ") .. OFA.DungeonById[q.inst].name .. "  -  " .. H.Where(OFA.DungeonById[q.inst].entrance, pos))
         else
-          add("Area not listed in the database", "dim")
+          add(Tr("Area not listed in the database"), "dim")
         end
       end
     end
     if q.inst and OFA.DungeonById[q.inst] and shown == 0 then
-      add("Inside: " .. OFA.DungeonById[q.inst].name, "npc")
+      add(Tr("Inside: ") .. OFA.DungeonById[q.inst].name, "npc")
       add(H.Where(OFA.DungeonById[q.inst].entrance, pos))
     end
-    if q.f and q.f.n then add("Then turn in to: " .. q.f.n .. "  (" .. H.Where(q.F, pos) .. ")", "dim") end
+    if q.f and q.f.n then add(Tr("Then turn in to: ") .. q.f.n .. "  (" .. H.Where(q.F, pos) .. ")", "dim") end
   end
   return out
 end
 
 -- travel modes between zones (for the journey line in the box)
-H.MODE = { walk = "on foot", boat = "boat", zeppelin = "zeppelin", tram = "tram", skycutter = "skycutter" }
+H.MODE = OFA.TT({ walk = "on foot", boat = "boat", zeppelin = "zeppelin", tram = "tram", skycutter = "skycutter" })

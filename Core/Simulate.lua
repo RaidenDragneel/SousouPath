@@ -71,6 +71,12 @@ local function optimize(st)
     steps, secs = OFA.FlightPoints.Apply(steps, { faction = st.ctx.faction, known = st.known0 })
     OFA.Util.Yield()
   end
+  -- service stops: class trainer when new spells are waiting, a merchant (sell, repair, restock) about once an hour
+  if OFA.Errands then
+    steps, secs, st.errandSecs = OFA.Errands.Apply(steps, { faction = st.ctx.faction, classID = st.ctx.classID,
+      startLevel = st.startLevel, trained = st.ctx.trainedAt })
+    OFA.Util.Yield()
+  end
   -- last pass: hearthstone (set it at an inn you will come back to, use it for the trip back)
   if OFA.Hearth then
     local saved

@@ -18,7 +18,7 @@ function G.ItemDone(it, ctx)
     return ctx.completed[id] or (a and a.complete) or false
   end
   if it.kind == "turnin" then return ctx.completed[id] and true or false end
-  if it.kind == "bind" or it.kind == "hearth" or it.kind == "flight" then return it.done and true or false end
+  if it.kind == "bind" or it.kind == "hearth" or it.kind == "flight" or it.kind == "train" or it.kind == "vendor" then return it.done and true or false end
   if it.kind == "abandon" then return not ctx.active[id] end
   if it.kind == "dungeon" then
     for _, qid in ipairs(it.quests or {}) do
@@ -183,10 +183,10 @@ end
 
 ---------------------------------------------------------------- nearby services
 G.SERVICE_ORDER = { "vendor", "repair", "innkeeper", "flight", "trainer", "bank", "mailbox", "auction", "stable" }
-G.SERVICE_LABEL = {
+G.SERVICE_LABEL = OFA.TT({
   vendor = "Vendor", repair = "Repair", innkeeper = "Innkeeper", flight = "Flight master",
   trainer = "Class trainer", bank = "Bank", mailbox = "Mailbox", auction = "Auction house", stable = "Stable master",
-}
+})
 
 -- The nearest service (by faction and, for trainers, by class). Cost = yards in the same zone,
 -- otherwise travel time between zones converted to yards.
@@ -218,6 +218,61 @@ function G.AddXP(t, gained)
   local s = G.xpSamples
   s[#s + 1] = { t, G.xpGained }
   while #s > 2 and t - s[1][1] > 1800 do table.remove(s, 1) end
+end
+
+-- Your pace on the route: real seconds per second of route, measured over the last 45 minutes (at least 15).
+-- XP comes in bursts (a batch of turn-ins, then a long kill quest), so XP/h measured over a few minutes swings from
+-- 1 h to 4 h; the route's progress is steadier. 1 = as fast as the route expects, 2 = twice as slow.
+G.routeSamples = {}
+function G.NoteRoute(now, plan)
+  if not (plan and plan.fromRoute and plan.routeClock) then return end
+  local s = G.routeSamples
+  if plan.routeRef ~= G.routeRef then G.routeRef = plan.routeRef; s = {}; G.routeSamples = s end   -- a new route
+  -- the route's time for the step you are on (the plan's times count from the last step done)
+  local cur = plan.steps and plan.steps[1]
+  G.curStep = cur and cur.t or 0
+  if s[#s] and s[#s][2] == plan.routeClock then return end
+  s[#s + 1] = { now, plan.routeClock }
+  while #s > 2 and now - s[2][1] > 2700 do table.remove(s, 1) end
+end
+function G.RouteFactor(now)
+  local s = G.routeSamples
+  if #s < 1 then return nil end
+  local span = now - s[1][1]
+  if span < 900 then return nil end
+  -- route seconds done: the steps finished, plus the step you are on counted at the route's speed until it takes
+  -- longer than the route expects (a long kill quest does not look like no progress at all)
+  local last = s[#s]
+  local prog = (last[2] - s[1][2]) + math.min(now - last[1], G.curStep or 0)
+  if prog < 60 then return nil end
+  return math.max(0.5, math.min(3, span / prog))
+end
+
+-- Time to reach a level, ONE rule for the box and the window: the route's own time (as the wizard), adjusted by
+-- your pace on the route once measured. Without a route: from your XP/h. Returns seconds, XP/h, estimated (true =
+-- the route's time as is, your pace not measured yet).
+function G.TimeToLevel(plan, ctx, target, now)
+  if not (ctx and ctx.xpMax and ctx.xp and target and target > ctx.level) then return nil end
+  now = now or (GetTime and GetTime()) or 0
+  local need = ctx.xpMax - ctx.xp
+  local toNext = OFA.XP and OFA.XP.toNext or {}
+  for l = ctx.level + 1, target - 1 do need = need + (toNext[l] or 0) end
+  -- the route's time for the XP you really need (its XP still to come, mobs included); if the route runs out of
+  -- XP before, the level it expects (levelAt)
+  local routeSecs
+  for _, c in ipairs((plan and plan.xpCurve) or {}) do
+    if c[2] >= need then routeSecs = c[1]; break end
+  end
+  routeSecs = routeSecs or (plan and plan.levelAt and plan.levelAt[target])
+  if not routeSecs and plan and target == ctx.level + 1 and OFA.Router.TimeToXP then routeSecs = OFA.Router.TimeToXP(plan, need) end
+  if routeSecs and routeSecs > 0 then
+    local f = plan.fromRoute and G.RouteFactor(now)
+    local secs = routeSecs * (f or 1)
+    return secs, need / secs * 3600, not f
+  end
+  local rate = G.XPRate(now)
+  if rate and rate > 0 then return need / rate * 3600, rate, false end
+  return nil
 end
 
 -- XP/hour measured over the last 30 minutes (needs at least 3 minutes of play with XP), otherwise nil

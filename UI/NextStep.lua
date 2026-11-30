@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local L, U = OFA.L, OFA.Util
 local P = OFA.Pins
 local UI = {}
@@ -21,7 +22,7 @@ function UI.StepParts(s)
     p.action, p.quest, p.lvl, p.npc = L.take, s.name, s.qlvl, s.who
     p.extra = s.turn and L.deliver_to:format(s.turn) or nil
     local q = OFA.Data.quests[s.q or 0]
-    if q and q.s and q.s.drop then p.extra = "starts with \"" .. q.s.drop .. "\" (" .. (q.s.n or "?") .. ")" end
+    if q and q.s and q.s.drop then p.extra = Tr("starts with \"") .. q.s.drop .. "\" (" .. (q.s.n or "?") .. ")" end
   elseif s.kind == "objective" then
     p.action, p.quest, p.lvl = OFA.QuestList.ObjectiveVerb(OFA.Data.quests[s.q or 0]), s.name, s.qlvl
     p.extra = (s.what and s.what ~= "") and s.what or nil
@@ -35,14 +36,18 @@ function UI.StepParts(s)
     p.action, p.quest = L.dungeon_word, s.name
     p.extra = L.group_needed:format(#(s.quests or {}))
   elseif s.kind == "bind" then
-    p.action, p.quest, p.npc = "Set your Hearthstone", "at the inn", s.inn
+    p.action, p.quest, p.npc = Tr("Set your Hearthstone"), Tr("at the inn"), s.inn
   elseif s.kind == "hearth" then
-    p.action, p.quest = "Use your Hearthstone", s.inn and ("back to " .. s.inn) or ""
+    p.action, p.quest = Tr("Use your Hearthstone"), s.inn and (Tr("back to ") .. s.inn) or ""
   elseif s.kind == "flight" then
-    p.action, p.quest, p.npc = "Unlock the flight point", "", s.who
+    p.action, p.quest, p.npc = Tr("Unlock the flight point"), "", s.who
+  elseif s.kind == "train" then
+    p.action, p.quest, p.npc = Tr("Train your new spells"), "", s.who
+  elseif s.kind == "vendor" then
+    p.action, p.quest, p.npc = Tr("Sell, repair and restock"), "", s.who
   elseif s.kind == "abandon" then
-    p.action, p.quest, p.lvl = "Abandon", s.name, s.qlvl
-    p.extra = "quest log full: it is no longer worth it"
+    p.action, p.quest, p.lvl = Tr("Abandon"), s.name, s.qlvl
+    p.extra = Tr("quest log full: it is no longer worth it")
   else
     p.action, p.quest = "?", "?"
   end
@@ -52,7 +57,7 @@ end
 function UI.StepText(s)
   local p = UI.StepParts(s)
   local main = CYAN .. p.action .. OFF .. " " .. WHITE .. tostring(p.quest) .. OFF
-  if p.lvl and p.lvl > 0 then main = main .. DIM .. " (lvl " .. p.lvl .. ")" .. OFF end
+  if p.lvl and p.lvl > 0 then main = main .. DIM .. Tr(" (lvl ") .. p.lvl .. ")" .. OFF end
   local sub = p.npc and (GOLD .. p.npc .. OFF) or nil
   if p.extra then sub = sub and (sub .. " - " .. p.extra) or p.extra end
   return main, sub
@@ -360,7 +365,7 @@ end
 
 local function hm(sec)
   sec = math.floor(sec)
-  if sec >= 3600 then return string.format("%dh %02dm", math.floor(sec / 3600), math.floor(sec / 60) % 60) end
+  if sec >= 3600 then return string.format(Tr("%dh %02dm"), math.floor(sec / 3600), math.floor(sec / 60) % 60) end
   return string.format("%dm", math.max(1, math.floor(sec / 60)))
 end
 
@@ -370,7 +375,7 @@ local function questName(q, ctx)
 end
 
 local DUNGEON_LINES = 5
-local VERB = { kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" }
+local VERB = OFA.TT({ kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" })
 -- the game text sometimes already starts with a verb ("Find Aamelia Windfield"): then no verb is added
 local OWN_VERB = { Carry = 1, Find = 1, Talk = 1, Speak = 1, Use = 1, Kill = 1, Slay = 1, Collect = 1, Gather = 1, Free = 1,
   Rescue = 1, Defeat = 1, Destroy = 1, Investigate = 1, Locate = 1, Explore = 1, Escort = 1, Protect = 1,
@@ -378,12 +383,12 @@ local OWN_VERB = { Carry = 1, Find = 1, Talk = 1, Speak = 1, Use = 1, Kill = 1, 
 local function verbFor(ob)
   local first = (ob.text or ""):match("^(%a+)")
   if first and OWN_VERB[first] then return "" end
-  if ob.buy then return "Buy" end
+  if ob.buy then return Tr("Buy") end
   -- text from the game: it is already an instruction ("Carry Fillion to safety", "Bonfire lit"), except the two
   -- plain forms "<creature> slain" (-> Kill) and "<item>" (-> Collect)
   if ob.live then
-    if ob.t == "kill" then return ob.slain and "Kill" or "" end
-    if ob.t == "item" then return "Collect" end
+    if ob.t == "kill" then return ob.slain and Tr("Kill") or "" end
+    if ob.t == "item" then return Tr("Collect") end
     return ""
   end
   return VERB[ob.t] or ""
@@ -452,25 +457,27 @@ end
 local function arrowGoalFor(it, ctx, pos)
   if it.kind == "abandon" then                        -- done from the quest log, where you are: no direction
     local q = it.q and OFA.Data.quests[it.q]
-    return { text = "Abandon " .. (q and q.name or "a quest"), sub = "Quest log full: open it (L) and abandon" }
+    return { text = Tr("Abandon ") .. (q and q.name or "a quest"), sub = Tr("Quest log full: open it (L) and abandon") }
   end
-  if it.kind == "bind" then return { z = it.z, x = it.x, y = it.y, text = "Set your Hearthstone: " .. (it.inn or "inn") } end
-  if it.kind == "flight" then return { z = it.z, x = it.x, y = it.y, text = "Flight point: " .. (it.who or "flight master") } end
+  if it.kind == "bind" then return { z = it.z, x = it.x, y = it.y, text = Tr("Set your Hearthstone: ") .. (it.inn or "inn") } end
+  if it.kind == "flight" then return { z = it.z, x = it.x, y = it.y, text = Tr("Flight point: ") .. (it.who or Tr("flight master")) } end
+  if it.kind == "train" then return { z = it.z, x = it.x, y = it.y, text = Tr("Class trainer: ") .. (it.who or "") } end
+  if it.kind == "vendor" then return { z = it.z, x = it.x, y = it.y, text = Tr("Merchant: ") .. (it.who or "") } end
   if it.kind == "hearth" then                         -- no walking: use the stone (the button shows it)
-    return { text = "Use your Hearthstone", sub = it.inn and ("back to " .. it.inn) or nil }
+    return { text = Tr("Use your Hearthstone"), sub = it.inn and (Tr("back to ") .. it.inn) or nil }
   end
   local q = it.q and OFA.Data.quests[it.q]
   if it.kind == "dungeon" then
     local d = OFA.DungeonById[it.inst]
-    return d and { z = d.entrance.z, x = d.entrance.x, y = d.entrance.y, text = "Dungeon: " .. d.name }
+    return d and { z = d.entrance.z, x = d.entrance.x, y = d.entrance.y, text = Tr("Dungeon: ") .. d.name }
   end
   if not q then return nil end
   if it.kind == "pickup" and q.P and q.s and q.s.drop then
-    return { z = q.P.z, x = q.P.x, y = q.P.y, text = (q.s.dk == "obj" and "Open " or "Kill ") .. q.s.n .. ": " .. q.s.drop }
+    return { z = q.P.z, x = q.P.x, y = q.P.y, text = (q.s.dk == "obj" and Tr("Open ") or Tr("Kill ")) .. q.s.n .. ": " .. q.s.drop }
   elseif it.kind == "pickup" and q.P then
-    return { z = q.P.z, x = q.P.x, y = q.P.y, text = "Pick up " .. Q .. q.name .. OFFC }
+    return { z = q.P.z, x = q.P.x, y = q.P.y, text = Tr("Pick up ") .. Q .. q.name .. OFFC }
   elseif it.kind == "turnin" and q.F then
-    return { z = q.F.z, x = q.F.x, y = q.F.y, text = "Turn in " .. Q .. q.name .. OFFC }
+    return { z = q.F.z, x = q.F.x, y = q.F.y, text = Tr("Turn in ") .. Q .. q.name .. OFFC }
   elseif it.kind == "objective" then
     local spots = spotsOf(q, ctx)
     local first
@@ -540,20 +547,20 @@ function UI.Refresh()
   if not f.collapsed then
     -- flight points the route did not count on: one line, click = recalculate, x = no thanks
     if OFA.flightsNew and #OFA.flightsNew > 0 and not (OFA.Route and OFA.Route.building) then
-      y = put(y, { icon = "chevron", iconColor = Th.gold, text = "New flight points: recalculate the route",
-        sub = table.concat(OFA.flightsNew, ", ", 1, math.min(3, #OFA.flightsNew)) .. (#OFA.flightsNew > 3 and ", ..." or "") .. "  \194\183  click",
-        bg = Th.nearBg, close = "flights", click = function() OFA.flightsNew = nil; OFA.Route.Rebuild("new flight points") end })
+      y = put(y, { icon = "chevron", iconColor = Th.gold, text = Tr("New flight points: recalculate the route"),
+        sub = table.concat(OFA.flightsNew, ", ", 1, math.min(3, #OFA.flightsNew)) .. (#OFA.flightsNew > 3 and ", ..." or "") .. Tr("  \194\183  click"),
+        bg = Th.nearBg, close = "flights", click = function() OFA.flightsNew = nil; OFA.Route.Rebuild(Tr("new flight points")) end })
     end
     -- detour (nearby services)
     local dt = OFA.Arrow.GetDetour()
     if dt then
       local dd = pos and pos.z == dt.z and OFA.Router.dist(pos, dt) or nil
-      y = put(y, { icon = "pin", iconColor = Th.npc, text = Th.NPC .. dt.name .. "|r", sub = "Detour: " .. (G.SERVICE_LABEL[dt.kind] or "") .. (dt.sub and (" - " .. dt.sub) or ""),
+      y = put(y, { icon = "pin", iconColor = Th.npc, text = Th.NPC .. dt.name .. "|r", sub = Tr("Detour: ") .. (G.SERVICE_LABEL[dt.kind] or "") .. (dt.sub and (" - " .. dt.sub) or ""),
         right = dd and string.format("%d yd", dd) or nil, bg = Th.nearBg, close = "detour", target = dt })
     end
 
     if plan.capped then
-      y = put(y, { text = "Max level", color = Th.dim, sub = L.capped })
+      y = put(y, { text = Tr("Max level"), color = Th.dim, sub = L.capped })
     elseif not stop then
       y = put(y, { text = U.count(ctx.zones) == 0 and L.unsupported or L.no_step, color = Th.dim })
     else
@@ -563,7 +570,7 @@ function UI.Refresh()
         if not (pt and pos and pos.z == pt.z) then return nil end
         local d = OFA.Router.dist(pos, pt)
         if not d or d > 1e8 then return nil end
-        return string.format("%d yd %s", d, OFA.Hints.Compass(pos, pt))
+        return string.format(Tr("%d yd %s"), d, OFA.Hints.Compass(pos, pt))
       end
       -- objectives: distance to the NEAREST spot still to do (not to the centre of the area)
       local function whereObj(q)
@@ -574,8 +581,8 @@ function UI.Refresh()
           if not best or d < best then best, bp = d, p end
         end
         if not best then return whereText(q.O) end
-        if best <= 60 then return "you are in the area" end
-        return string.format("%d yd %s", best, OFA.Hints.Compass(pos, { z = q.oz, x = bp[1], y = bp[2] }))
+        if best <= 60 then return Tr("you are in the area") end
+        return string.format(Tr("%d yd %s"), best, OFA.Hints.Compass(pos, { z = q.oz, x = bp[1], y = bp[2] }))
       end
 
       -- travel if the stop is in another zone: a single line
@@ -585,7 +592,7 @@ function UI.Refresh()
         local tp, tpName = OFA.Router.TeleportFor(ctx, pos.z, stop.z)
         if tp and tpName and (not j or tp < j.seconds) then
           y = put(y, { icon = "chevron", iconColor = { 0.55, 0.80, 1.00 }, size = 12,
-            text = tpName .. Th.DIM .. ", then to " .. (zoneN and zoneN.name or "?") .. "|r",
+            text = tpName .. Th.DIM .. Tr(", then to ") .. (zoneN and zoneN.name or "?") .. "|r",
             right = "~" .. hm(tp), rightColor = Th.dim, hl = false, target = { z = stop.z, x = stop.x, y = stop.y } })
           j = nil
         end
@@ -596,7 +603,7 @@ function UI.Refresh()
             if m and m ~= "walk" then via[#via + 1] = OFA.Hints.MODE[m] end
           end
           y = put(y, { icon = "chevron", iconColor = Th.gold, size = 12,
-            text = "Travel to " .. (zoneN and zoneN.name or "?") .. (#via > 0 and (Th.DIM .. "  (" .. table.concat(via, ", ") .. ")|r") or ""),
+            text = Tr("Travel to ") .. (zoneN and zoneN.name or "?") .. (#via > 0 and (Th.DIM .. "  (" .. table.concat(via, ", ") .. ")|r") or ""),
             right = "~" .. hm(j.seconds), rightColor = Th.dim, hl = false, target = { z = stop.z, x = stop.x, y = stop.y } })
         end
       end
@@ -613,19 +620,19 @@ function UI.Refresh()
           lastWho = nil
           local pt = q.P
           y = put(y, { icon = q.s.dk == "obj" and "pin" or "kill", iconColor = q.s.dk == "obj" and Th.gold or Th.npc,
-            text = (q.s.dk == "obj" and "Open " or "Kill ") .. Th.NPC .. (q.s.n or "?") .. "|r", size = 13,
+            text = (q.s.dk == "obj" and Tr("Open ") or Tr("Kill ")) .. Th.NPC .. (q.s.n or "?") .. "|r", size = 13,
             right = whereText(pt), hl = false, target = pt })
-          y = put(y, { indent = 19, text = "Loot \"" .. q.s.drop .. "\" and use it: " .. questName(q, ctx), color = dimc,
+          y = put(y, { indent = 19, text = string.format(Tr("Loot \"%s\" and use it: %s"), q.s.drop, questName(q, ctx)), color = dimc,
             box = done, accent = isCurrent, q = q, state = "todo", target = pt })
         elseif (it.kind == "pickup" or it.kind == "turnin") and q then
           local who = it.kind == "pickup" and (q.s and q.s.n) or (q.f and q.f.n)
           local pt = it.kind == "pickup" and q.P or q.F
           if who and who ~= lastWho then
             lastWho = who
-            y = put(y, { icon = "npc", iconColor = Th.npc, text = "Talk to " .. Th.NPC .. who .. "|r", size = 13,
+            y = put(y, { icon = "npc", iconColor = Th.npc, text = Tr("Talk to ") .. Th.NPC .. who .. "|r", size = 13,
               right = whereText(pt), hl = false, target = pt })
           end
-          y = put(y, { indent = 19, text = (it.kind == "pickup" and "Accept " or "Turn in ") .. questName(q, ctx), color = dimc,
+          y = put(y, { indent = 19, text = (it.kind == "pickup" and Tr("Accept ") or Tr("Turn in ")) .. questName(q, ctx), color = dimc,
             box = done, accent = isCurrent, q = q, state = it.kind == "pickup" and "todo" or "ready", target = pt })
         elseif it.kind == "objective" and q then
           lastWho = nil
@@ -640,7 +647,7 @@ function UI.Refresh()
             local subt
             if k == #obs and not fin then
               local w = isCurrent and whereObj(q) or nil
-              subt = q.name .. ((ob.buy and ob.vendor) and ("  \194\183  from " .. ob.vendor) or "") .. (w and ("  \194\183  " .. w) or "")
+              subt = q.name .. ((ob.buy and ob.vendor) and (Tr("  \194\183  from ") .. ob.vendor) or "") .. (w and ("  \194\183  " .. w) or "")
             end
             local ic = (ob.t == "kill" and Th.npc) or (ob.t == "item" and Th.item) or Th.gold
             y = put(y, { icon = OBJ_ICON[ob.t] or "pin", iconColor = fin and Th.green or ic, text = text,
@@ -650,30 +657,41 @@ function UI.Refresh()
         elseif it.kind == "bind" then
           lastWho = nil
           local inn = { z = it.z, x = it.x, y = it.y }
-          y = put(y, { icon = "npc", iconColor = Th.npc, text = "Talk to " .. Th.NPC .. (it.inn or "the innkeeper") .. "|r", size = 13,
+          y = put(y, { icon = "npc", iconColor = Th.npc, text = Tr("Talk to ") .. Th.NPC .. (it.inn or Tr("the innkeeper")) .. "|r", size = 13,
             right = whereText(inn), hl = false, target = inn })
-          y = put(y, { indent = 19, text = "Set your Hearthstone here", color = dimc, box = done, accent = isCurrent,
-            sub = "the route comes back here later", target = inn })
+          y = put(y, { indent = 19, text = Tr("Set your Hearthstone here"), color = dimc, box = done, accent = isCurrent,
+            sub = Tr("the route comes back here later"), target = inn })
         elseif it.kind == "flight" then
           lastWho = nil
           local fmp = { z = it.z, x = it.x, y = it.y }
-          y = put(y, { icon = "npc", iconColor = Th.npc, text = "Talk to " .. Th.NPC .. (it.who or "the flight master") .. "|r", size = 13,
+          y = put(y, { icon = "npc", iconColor = Th.npc, text = Tr("Talk to ") .. Th.NPC .. (it.who or Tr("the flight master")) .. "|r", size = 13,
             right = whereText(fmp), hl = false, target = fmp })
-          y = put(y, { indent = 19, text = "Unlock the flight point", color = dimc, box = done, accent = isCurrent,
-            sub = "the route flies from here later", target = fmp })
+          y = put(y, { indent = 19, text = Tr("Unlock the flight point"), color = dimc, box = done, accent = isCurrent,
+            sub = Tr("the route flies from here later"), target = fmp })
+        elseif it.kind == "train" or it.kind == "vendor" then
+          lastWho = nil
+          local np = { z = it.z, x = it.x, y = it.y }
+          local hunter = it.kind == "vendor" and OFA.ctx and OFA.ctx.classID == 3
+          y = put(y, { icon = "npc", iconColor = Th.npc, text = Tr("Talk to ") .. Th.NPC .. (it.who or "") .. "|r", size = 13,
+            right = whereText(np), hl = false, target = np })
+          y = put(y, { indent = 19, text = it.name, color = dimc, box = done, accent = isCurrent,
+            sub = it.kind == "train" and Tr("new spells are waiting: don't fall behind")
+              or (hunter and Tr("sell the loot and repair; food, water and arrows from the merchants here")
+                or Tr("sell the loot and repair; food and water from the merchants here")),
+            target = np })
         elseif it.kind == "abandon" and q then
           lastWho = nil
           if not abandonHead then
             abandonHead = true
-            y = put(y, { icon = "chevron", iconColor = Th.dim, text = "Quest log full: abandon", size = 13, hl = false,
-              sub = "grey or out of the way: no longer worth a slot" })
+            y = put(y, { icon = "chevron", iconColor = Th.dim, text = Tr("Quest log full: abandon"), size = 13, hl = false,
+              sub = Tr("grey or out of the way: no longer worth a slot") })
           end
-          y = put(y, { indent = 19, text = "Abandon " .. questName(q, ctx), color = dimc, box = done, accent = isCurrent,
+          y = put(y, { indent = 19, text = Tr("Abandon ") .. questName(q, ctx), color = dimc, box = done, accent = isCurrent,
             q = q, state = "doing" })
         elseif it.kind == "hearth" then
           lastWho = nil
-          y = put(y, { icon = "chevron", iconColor = done and Th.green or { 0.55, 0.80, 1.00 }, text = "Use your Hearthstone", size = 13,
-            color = dimc, box = done, accent = isCurrent, sub = it.inn and ("back to " .. it.inn .. ", faster than the trip") or nil,
+          y = put(y, { icon = "chevron", iconColor = done and Th.green or { 0.55, 0.80, 1.00 }, text = Tr("Use your Hearthstone"), size = 13,
+            color = dimc, box = done, accent = isCurrent, sub = it.inn and (Tr("back to ") .. it.inn .. Tr(", faster than the trip")) or nil,
             hl = false })
         elseif it.kind == "dungeon" then
           -- dungeon: entrance on top, then the objectives of its quests (max DUNGEON_LINES lines, the rest summed up)
@@ -681,8 +699,8 @@ function UI.Refresh()
           local d = OFA.DungeonById[it.inst]
           local ent = d and d.entrance
           local qs = it.quests or {}
-          y = put(y, { icon = "chevron", iconColor = done and Th.green or { 1, 0.55, 0.3 }, text = "Enter " .. it.name, size = 13,
-            color = dimc, right = whereText(ent), sub = string.format("%d %s  \194\183  group needed", #qs, #qs == 1 and "quest" or "quests"),
+          y = put(y, { icon = "chevron", iconColor = done and Th.green or { 1, 0.55, 0.3 }, text = Tr("Enter ") .. it.name, size = 13,
+            color = dimc, right = whereText(ent), sub = string.format(Tr("%d %s  \194\183  group needed"), #qs, #qs == 1 and Tr("quest") or Tr("quests")),
             box = done or nil, accent = isCurrent, hl = false, target = ent })
           local shown, more = 0, 0
           for _, qid in ipairs(qs) do
@@ -693,7 +711,7 @@ function UI.Refresh()
                 -- turned in already: nothing to show
               elseif not act then
                 if shown < DUNGEON_LINES then
-                  y = put(y, { indent = 19, text = "Pick up " .. questName(q, ctx) .. " first", size = 11, color = Th.dim,
+                  y = put(y, { indent = 19, text = Tr("Pick up ") .. questName(q, ctx) .. " first", size = 11, color = Th.dim,
                     sub = q.s and q.s.n or nil, q = q, state = "todo", target = q.P })
                   shown = shown + 1
                 else more = more + 1 end
@@ -716,7 +734,7 @@ function UI.Refresh()
             end
           end
           if more > 0 then
-            y = put(y, { indent = 19, text = string.format("+%d more", more), size = 10, color = Th.dim2, hl = false })
+            y = put(y, { indent = 19, text = string.format(Tr("+%d more"), more), size = 10, color = Th.dim2, hl = false })
           end
         end
       end
@@ -735,7 +753,7 @@ function UI.Refresh()
             elseif it.kind == "pickup" and q then npc(q.s and q.s.n, q.P)
             elseif it.kind == "turnin" and q then npc(q.f and q.f.n, q.F)
             elseif it.kind == "bind" then npc(it.inn, it)
-            elseif it.kind == "flight" then npc(it.who, it)
+            elseif it.kind == "flight" or it.kind == "train" or it.kind == "vendor" then npc(it.who, it)
             elseif it.kind == "objective" and q then
               for _, ob in ipairs(objectives(q, ctx)) do
                 if not ob.done and ob.t == "kill" and ob.text and not mm[ob.text] then mm[ob.text] = true; keys[#keys + 1] = "m" .. ob.text end
@@ -775,16 +793,16 @@ function UI.Refresh()
         end)
         if #mine > 0 then
           y = sep(y)
-          y = put(y, { text = string.format("IN YOUR QUEST LOG  (%d)", #mine), size = 10, color = Th.dim2, hl = false })
+          y = put(y, { text = string.format(Tr("IN YOUR QUEST LOG  (%d)"), #mine), size = 10, color = Th.dim2, hl = false })
           for i = 1, math.min(IN_PROGRESS_LINES, #mine) do
             local m, q = mine[i], mine[i].q
             if m.off then
               y = put(y, { icon = "pin", iconColor = Th.dim2, size = 11, text = questName(q, ctx), color = Th.dim,
-                sub = q.inst and "dungeon not in your route" or "not on your route", q = q, state = m.ready and "ready" or "doing",
+                sub = q.inst and Tr("dungeon not in your route") or Tr("not on your route"), q = q, state = m.ready and "ready" or "doing",
                 target = m.ready and q.F or (q.O or q.F) })
             elseif m.ready then
               y = put(y, { icon = "turnin", iconColor = Th.green, size = 11, text = questName(q, ctx),
-                right = "turn in", rightColor = Th.green, q = q, state = "ready", target = q.F })
+                right = Tr("turn in"), rightColor = Th.green, q = q, state = "ready", target = q.F })
             else
               local todo
               for _, ob in ipairs(objectives(q, ctx)) do
@@ -797,7 +815,7 @@ function UI.Refresh()
             end
           end
           if #mine > IN_PROGRESS_LINES then
-            y = put(y, { text = string.format("+%d more  \194\183  /sp for the list", #mine - IN_PROGRESS_LINES), size = 10, color = Th.dim2, hl = false })
+            y = put(y, { text = string.format(Tr("+%d more  \194\183  /sp for the list"), #mine - IN_PROGRESS_LINES), size = 10, color = Th.dim2, hl = false })
           end
         end
       end
@@ -811,7 +829,7 @@ function UI.Refresh()
             local q = n.q
             local text, icon
             if n.kind == "turnin" then
-              icon, text = "turnin", "Turn in " .. questName(q, ctx)
+              icon, text = "turnin", Tr("Turn in ") .. questName(q, ctx)
             else
               icon = OBJ_ICON[n.kind] or "pin"
               local nv = verbFor({ t = n.kind, text = n.text })
@@ -833,16 +851,16 @@ function UI.Refresh()
         local names = {}
         for i = 1, math.min(2, #old) do names[i] = old[i].name end
         y = put(y - 2, { icon = "pin", iconColor = { 1, 0.55, 0.3 }, size = 11, color = { 1, 0.72, 0.45 },
-          text = string.format("Quest log %d/%d", ctx.logUsed, ctx.logMax),
-          sub = #old > 0 and ("Abandon old quests: " .. table.concat(names, ", ") .. (#old > 2 and string.format(" +%d", #old - 2) or ""))
-            or "Full: the route will not pick up new quests until you free some slots", hl = false })
+          text = string.format(Tr("Quest log %d/%d"), ctx.logUsed, ctx.logMax),
+          sub = #old > 0 and (Tr("Abandon old quests: ") .. table.concat(names, ", ") .. (#old > 2 and string.format(" +%d", #old - 2) or ""))
+            or Tr("Full: the route will not pick up new quests until you free some slots"), hl = false })
       end
 
       -- next stop: one dim line
       if idx == 1 then
         local nxt = G.Next()
         if nxt then
-          y = put(y - 2, { text = "Next: " .. nxt.title, size = 11, color = Th.dim2,
+          y = put(y - 2, { text = Tr("Next: ") .. nxt.title, size = 11, color = Th.dim2,
             target = { z = nxt.z, x = nxt.x, y = nxt.y } })
         end
       end
@@ -854,24 +872,16 @@ function UI.Refresh()
     local now = GetTime and GetTime() or 0
     -- time to the next level: at your real pace once it is measured (a few minutes of play), otherwise the route's
     -- own estimate (the same as the wizard and the window). The XP/h shown is the one the time comes from.
-    local rate = G.XPRate(now)
-    local est = false
-    local need = (ctx.xpMax and ctx.xp) and (ctx.xpMax - ctx.xp) or nil
-    local routeSecs = need and ((plan.levelAt and plan.levelAt[ctx.level + 1]) or OFA.Router.TimeToXP(plan, need))
-    if not rate then
-      est = true
-      if routeSecs and routeSecs > 0 then rate = need / routeSecs * 3600
-      elseif plan.seconds and plan.seconds > 0 then rate = (plan.xp * (1 + (OFA.Router.MOB_XP_FACTOR or 0))) / plan.seconds * 3600 end
+    local secs, rate, est = G.TimeToLevel(plan, ctx, ctx.level + 1, now)
+    if not rate and plan.seconds and plan.seconds > 0 then
+      est, rate = true, (plan.xp * (1 + (OFA.Router.MOB_XP_FACTOR or 0))) / plan.seconds * 3600
     end
     local parts = {}
     if OFA.Route and OFA.Route.building then
-      parts[#parts + 1] = "Recalculating your route..."
+      parts[#parts + 1] = Tr("Recalculating your route...")
     elseif rate and rate > 0 and not plan.capped then
       parts[#parts + 1] = (est and "~" or "") .. compact(rate) .. " XP/h"
-      if need then
-        local secs = (est and routeSecs) or (need / rate * 3600)
-        parts[#parts + 1] = hm(secs) .. " to lvl " .. (ctx.level + 1)
-      end
+      if secs then parts[#parts + 1] = hm(secs) .. Tr(" to lvl ") .. (ctx.level + 1) end
     end
     local frac = (ctx.xpMax and ctx.xpMax > 0) and math.min(1, (ctx.xp or 0) / ctx.xpMax) or 0
     local B = S.bar
@@ -948,12 +958,12 @@ local function buildMenu()
     menu:SetBackdropBorderColor(Th.edge[1], Th.edge[2], Th.edge[3], 1)
   end
   local y = -6
-  menuButton("Skip this stop", y, function() SlashCmdList["SOUSOUPATH"]("skip") end); y = y - 19
-  menuButton("Mark this stop on the map", y, function()
+  menuButton(Tr("Skip this stop"), y, function() SlashCmdList["SOUSOUPATH"]("skip") end); y = y - 19
+  menuButton(Tr("Mark this stop on the map"), y, function()
     local st = G.Shown()
     if st then OFA.Arrow.PointTo(st) end
   end); y = y - 19
-  local nearB = menuButton("Show nearby objectives", y, function()
+  local nearB = menuButton(Tr("Show nearby objectives"), y, function()
     SousouPathDB.nearby = not SousouPathDB.nearby
     UI.Refresh()
   end); y = y - 19
@@ -963,7 +973,7 @@ local function buildMenu()
   y = y - 10
   local head = fs(menu, 10)
   head:SetPoint("TOPLEFT", 12, y)
-  head:SetText("NEARBY SERVICES")
+  head:SetText(Tr("NEARBY SERVICES"))
   head:SetTextColor(Th.gold[1], Th.gold[2], Th.gold[3])
   y = y - 16
   for _, kind in ipairs(G.SERVICE_ORDER) do
@@ -974,7 +984,7 @@ local function buildMenu()
       if s then
         OFA.Arrow.Detour(s)
       else
-        OFA.Say("no known " .. G.SERVICE_LABEL[kind]:lower() .. " nearby")
+        OFA.Say(Tr("no known ") .. G.SERVICE_LABEL[kind]:lower() .. " nearby")
       end
     end)
     y = y - 19
@@ -983,13 +993,13 @@ local function buildMenu()
   line:SetPoint("TOPLEFT", 10, y - 3)
   line:SetSize(186, 1)
   y = y - 8
-  menuButton("Open the route", y, function() OFA.Window.Toggle("route") end); y = y - 19
-  menuButton("Options", y, function() OFA.Window.Toggle("options") end); y = y - 19
-  menuButton("Hide the box", y, function() UI.Hide() end); y = y - 19
+  menuButton(Tr("Open the route"), y, function() OFA.Window.Toggle("route") end); y = y - 19
+  menuButton(Tr("Options"), y, function() OFA.Window.Toggle("options") end); y = y - 19
+  menuButton(Tr("Hide the box"), y, function() UI.Hide() end); y = y - 19
   menu:SetSize(202, -y + 6)
   menu:Hide()
   menu:SetScript("OnShow", function(self)
-    nearB.t:SetText(((SousouPathDB and SousouPathDB.nearby) and "Hide" or "Show") .. " nearby objectives")
+    nearB.t:SetText(((SousouPathDB and SousouPathDB.nearby) and Tr("Hide") or Tr("Show")) .. Tr(" nearby objectives"))
     self.t = 0
     self:SetScript("OnUpdate", function(m, el)
       m.t = m.t + el

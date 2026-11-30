@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local T = OFA.Theme
 local A = {}
 OFA.Arrow = A
@@ -213,7 +214,7 @@ function A.Leg(fromZ, toZ)
       local nextZ = j.zones[i + 1]
       local Zn = OFA.Zones[nextZ]
       if mode ~= "walk" then
-        parts[#parts + 1] = (OFA.Hints.MODE[mode] or mode) .. " to " .. (Zn and Zn.name or "?")
+        parts[#parts + 1] = (OFA.Hints.MODE[mode] or mode) .. Tr(" to ") .. (Zn and Zn.name or "?")
         if not dep then
           local D = OFA.Departures or {}
           local here, there = D[fromZ .. ":" .. nextZ], D[j.zones[i] .. ":" .. nextZ]
@@ -222,10 +223,10 @@ function A.Leg(fromZ, toZ)
           if d then dep = { z = dz, x = d[1], y = d[2], place = d[3], mode = mode, to = Zn and Zn.name or "?" } end
         end
       elseif i == 1 or #parts == 0 then
-        parts[#parts + 1] = "on foot to " .. (Zn and Zn.name or "?")
+        parts[#parts + 1] = Tr("on foot to ") .. (Zn and Zn.name or "?")
       end
     end
-    words = table.concat(parts, ", then ")
+    words = table.concat(parts, Tr(", then "))
   end
   legMemo[key] = { dep = dep or false, words = words }
   return dep, words
@@ -248,7 +249,7 @@ function A.Tick()
     tex:Hide(); ring:Hide()
     dist:SetText("")
     label:SetText(t.text or "")
-    sub:SetText(t.z and OFA.Zones[t.z] and ("Go to " .. OFA.Zones[t.z].name) or "")
+    sub:SetText(t.z and OFA.Zones[t.z] and (Tr("Go to ") .. OFA.Zones[t.z].name) or "")
     return
   end
   local rot, yd = direction(pos, ui, t)
@@ -262,15 +263,15 @@ function A.Tick()
       if dyd then
         if dyd <= SEARCH_YD then
           tex:Hide(); ring:Show()
-          dist:SetText("Take the " .. mode)
+          dist:SetText(Tr("Take the ") .. mode)
           dist:SetTextColor(T.green[1], T.green[2], T.green[3])
-          sub:SetText("to " .. dep.to)
+          sub:SetText(Tr("to ") .. dep.to)
           return
         end
         ring:Hide()
         dist:SetTextColor(1, 1, 1)
         dist:SetText(string.format("%d yd", dyd))
-        sub:SetText(mode:sub(1, 1):upper() .. mode:sub(2) .. " to " .. dep.to .. " (" .. dep.place .. ")")
+        sub:SetText(mode:sub(1, 1):upper() .. mode:sub(2) .. Tr(" to ") .. dep.to .. " (" .. dep.place .. ")")
         if drot then
           tex:Show(); tex:SetRotation(drot)
           tex:SetVertexColor(0.55, 0.80, 1.00, 1)
@@ -284,7 +285,7 @@ function A.Tick()
       tex:Hide(); ring:Hide()
       dist:SetText("")
       local Z = OFA.Zones[t.z]
-      sub:SetText(words and words ~= "" and words:sub(1, 1):upper() .. words:sub(2) or (Z and ("Go to " .. Z.name) or ""))
+      sub:SetText(words and words ~= "" and words:sub(1, 1):upper() .. words:sub(2) or (Z and (Tr("Go to ") .. Z.name) or ""))
       return
     end
   end
@@ -292,7 +293,7 @@ function A.Tick()
     tex:Hide(); ring:Hide()
     dist:SetText("")
     local Z = OFA.Zones[t.z]
-    sub:SetText(Z and ("Go to " .. Z.name) or "")
+    sub:SetText(Z and (Tr("Go to ") .. Z.name) or "")
     return
   end
   local spots = (not detour) and t.spots
@@ -319,10 +320,10 @@ function A.Tick()
   if yd and (yd <= ARRIVE_YD or (spots and yd <= SEARCH_YD)) then
     tex:Hide(); ring:Show()
     if spots then
-      dist:SetText("Search here")
-      sub:SetText(#spots > 1 and "You are in the area  \194\183  click: another spot" or "You are in the area")
+      dist:SetText(Tr("Search here"))
+      sub:SetText(#spots > 1 and Tr("You are in the area  \194\183  click: another spot") or Tr("You are in the area"))
     else
-      dist:SetText("Arrived")
+      dist:SetText(Tr("Arrived"))
       sub:SetText("")
     end
     dist:SetTextColor(T.green[1], T.green[2], T.green[3])
@@ -336,7 +337,7 @@ function A.Tick()
   dist:SetTextColor(1, 1, 1)
   dist:SetText(string.format("%d yd", yd))
   local secs = yd / WALK_YD_S
-  sub:SetText(secs >= 60 and (fmtTime(secs) .. " on foot") or "")
+  sub:SetText(secs >= 60 and (fmtTime(secs) .. Tr(" on foot")) or "")
   if rot then
     tex:Show()
     tex:SetRotation(rot)

@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local P = OFA.Pins
 local M = {}
 OFA.MapPins = M
@@ -84,7 +85,7 @@ function M.Tooltip(b)
   if pin.npc then GameTooltip:AddLine(pin.npc, 0.2, 1, 0.2) end
   for i, e in ipairs(pin.entries) do
     if i > 6 then
-      GameTooltip:AddLine("+" .. (#pin.entries - 6) .. " more quests", 0.6, 0.6, 0.6)
+      GameTooltip:AddLine("+" .. (#pin.entries - 6) .. Tr(" more quests"), 0.6, 0.6, 0.6)
       break
     end
     local q = e.q
@@ -93,33 +94,33 @@ function M.Tooltip(b)
     local left = P.Tag(q, ctx.level) .. " " .. q.name
     if e.kind == "avail" then
       local right = P.XPText(q, ctx)
-      if q.inst then right = right .. " (Dungeon)" end
+      if q.inst then right = right .. Tr(" (Dungeon)") end
       GameTooltip:AddDoubleLine(left, right, r, g, bl, 1, 0.82, 0)
       local d = q.inst and OFA.DungeonById[q.inst]
       if d then
-        GameTooltip:AddLine("Instance: " .. d.name, 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(Tr("Instance: ") .. d.name, 0.7, 0.7, 0.7)
       elseif q.chain and OFA.DungeonById[q.chain] then
-        GameTooltip:AddLine("Chain for: " .. OFA.DungeonById[q.chain].name, 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(Tr("Chain for: ") .. OFA.DungeonById[q.chain].name, 0.7, 0.7, 0.7)
       end
       if q.txt then GameTooltip:AddLine(q.txt, 1, 1, 1, true) end
       for _, rp in ipairs(q.rep or {}) do
-        GameTooltip:AddLine("+" .. rp[2] .. " " .. ((OFA.FactionNames and OFA.FactionNames[rp[1]]) or ("faction " .. rp[1])), 0.55, 0.55, 1)
+        GameTooltip:AddLine("+" .. rp[2] .. " " .. ((OFA.FactionNames and OFA.FactionNames[rp[1]]) or (Tr("faction ") .. rp[1])), 0.55, 0.55, 1)
       end
-      if e.planned then GameTooltip:AddLine("In your plan", 0.85, 0.68, 0.25) end
+      if e.planned then GameTooltip:AddLine(Tr("In your plan"), 0.85, 0.68, 0.25) end
     elseif e.kind == "turnin" then
-      GameTooltip:AddDoubleLine(left, "Turn in", r, g, bl, 0.3, 0.9, 0.4)
+      GameTooltip:AddDoubleLine(left, Tr("Turn in"), r, g, bl, 0.3, 0.9, 0.4)
     elseif e.kind == "ready" then
-      GameTooltip:AddDoubleLine(left, "In progress", r, g, bl, 0.6, 0.6, 0.6)
+      GameTooltip:AddDoubleLine(left, Tr("In progress"), r, g, bl, 0.6, 0.6, 0.6)
     else
       GameTooltip:AddLine(left, r, g, bl)
       if e.what then
         local cnt = (e.have and e.need and e.need > 0) and ("  " .. e.have .. "/" .. e.need) or ""
-        local verb = (e.t == "kill" and "Kill ") or (e.t == "item" and "Collect ") or ""
+        local verb = (e.t == "kill" and Tr("Kill ")) or (e.t == "item" and Tr("Collect ")) or ""
         GameTooltip:AddLine("   " .. verb .. e.what .. cnt, 0.8, 0.8, 0.8)
       end
     end
   end
-  GameTooltip:AddLine("Click: waypoint", 0.5, 0.5, 0.5)
+  GameTooltip:AddLine(Tr("Click: waypoint"), 0.5, 0.5, 0.5)
   GameTooltip:Show()
 end
 

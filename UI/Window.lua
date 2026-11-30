@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local W = {}
 OFA.Window = W
 OFA.Settings = { Toggle = function() W.Toggle("options") end }   -- compatibility
@@ -79,6 +80,9 @@ local function button(parent, label, w, h, onClick)
   frameBorder(b, { 0.24, 0.26, 0.36, 1 })
   b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   b.label:SetPoint("CENTER")
+  -- a longer translation never spills out of the button: it is cut with "..."
+  b.label:SetWidth(w - 8)
+  if b.label.SetWordWrap then b.label:SetWordWrap(false) end
   b.label:SetText(label)
   b:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.20, 0.22, 0.31, 1) end)
   b:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.133, 0.145, 0.204, 1) end)
@@ -92,7 +96,7 @@ local function styleSelector(parent, x, y, bw)
   local sel = { buttons = {} }
   bw = bw or 120
   local lbl = text(parent, 10, x, y, 300, "LEFT", GOLD)
-  lbl:SetText("BOX STYLE")
+  lbl:SetText(Tr("BOX STYLE"))
   local n = #Sk.ORDER
   local holder = CreateFrame("Frame", nil, parent)
   holder:SetPoint("TOPLEFT", x, y - 16)
@@ -108,14 +112,14 @@ local function styleSelector(parent, x, y, bw)
     b.card = Sk.Round(b, "ARTWORK", 0)
     b.card:Layout(7, 0)
     b.label = text(b, 11, 0, -5, bw, "CENTER")
-    b.label:SetText(key .. "  " .. sk.name)
+    b.label:SetText(key .. "  " .. Tr(sk.name))
     b.key = key
     b:SetScript("OnClick", function() Sk.Set(key); sel.refresh() end)
     b:SetScript("OnEnter", function(self)
       self.hover = true; sel.refresh()
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:AddLine(sk.name, 1, 1, 1)
-      GameTooltip:AddLine(sk.desc, 0.8, 0.8, 0.8, true)
+      GameTooltip:AddLine(Tr(sk.name), 1, 1, 1)
+      GameTooltip:AddLine(Tr(sk.desc), 0.8, 0.8, 0.8, true)
       GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function(self) self.hover = false; sel.refresh(); GameTooltip:Hide() end)
@@ -265,11 +269,12 @@ local VERB = {
   turnin = { "Turn in", ST_COLOR.ready }, dungeon = { "Dungeon", { 1.00, 0.50, 0.25 } },
   bind = { "Inn", { 0.55, 0.80, 1.00 } }, hearth = { "Hearth", { 0.55, 0.80, 1.00 } },
   abandon = { "Abandon", { 0.60, 0.60, 0.60 } }, flight = { "Flight", { 0.55, 0.80, 1.00 } },
+  train = { "Trainer", { 0.55, 0.80, 1.00 } }, vendor = { "Merchant", { 0.55, 0.80, 1.00 } },
 }
 
 local function makeTable(p, layout)
   local cont = p.content
-  for _, c in ipairs(layout.heads) do text(cont, 9, c[2], -4, 150, "LEFT", GOLD):SetText(c[1]) end
+  for _, c in ipairs(layout.heads) do text(cont, 9, c[2], -4, 150, "LEFT", GOLD):SetText(Tr(c[1])) end
   local line = solid(cont, "ARTWORK", { 0.24, 0.26, 0.36, 0.55 })
   line:SetPoint("TOPLEFT", 0, -20)
   line:SetPoint("TOPRIGHT", -10, -20)
@@ -294,7 +299,7 @@ local function makeTable(p, layout)
     row.lvl = text(row, 11, layout.lvl[1], -9, layout.lvl[2])
     if layout.zone then row.zone = text(row, 10, layout.zone[1], -9, layout.zone[2], "LEFT", { 0.75, 0.75, 0.75 }) end
     if layout.btn then
-      row.btn = button(row, "Go", 36, 20, function(self)
+      row.btn = button(row, Tr("Go"), 36, 20, function(self)
         if type(self.step) == "table" then OFA.Arrow.PointTo(self.step) end
       end)
       row.btn:SetPoint("TOPRIGHT", -12, -5)
@@ -303,7 +308,7 @@ local function makeTable(p, layout)
         if base then base(self) end
         if type(self.step) == "table" then
           GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-          GameTooltip:AddLine("Mark on the map", GOLD[1], GOLD[2], GOLD[3])
+          GameTooltip:AddLine(Tr("Mark on the map"), GOLD[1], GOLD[2], GOLD[3])
           GameTooltip:AddLine(string.format("%s  %.1f, %.1f", zoneNameOf(self.step.z), self.step.x, self.step.y), 1, 1, 1)
           GameTooltip:Show()
         end
@@ -403,7 +408,7 @@ local function fillStopRow(row, item, ctx)
   row.q, row.state = q, state
   row.accent:SetColorTexture(v[2][1], v[2][2], v[2][3], 1)
   row.accent:Show()
-  row.status:SetText(v[1])
+  row.status:SetText(Tr(v[1]))
   row.status:SetTextColor(v[2][1], v[2][2], v[2][3])
   row.btn:Hide()
   row.btn.step = nil
@@ -420,8 +425,8 @@ local function fillStopRow(row, item, ctx)
   local detail, sub = "", ""
   if s.kind == "pickup" then
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
-    sub = s.turn and ("Turn in to: " .. s.turn) or ""
-    if q and q.s and q.s.drop then sub = "Starts with \"" .. q.s.drop .. "\" (" .. (q.s.dk == "obj" and "open it" or "kill it") .. ")" end
+    sub = s.turn and (Tr("Turn in to: ") .. s.turn) or ""
+    if q and q.s and q.s.drop then sub = Tr("Starts with \"") .. q.s.drop .. "\" (" .. (q.s.dk == "obj" and Tr("open it") or Tr("kill it")) .. ")" end
   elseif s.kind == "objective" then
     local objs = act and act.objectives
     if objs and objs[1] then
@@ -430,21 +435,27 @@ local function fillStopRow(row, item, ctx)
     else
       detail = s.what or ""
     end
-    sub = s.turn and ("Turn in to: " .. s.turn) or ""
+    sub = s.turn and (Tr("Turn in to: ") .. s.turn) or ""
   elseif s.kind == "turnin" then
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
   elseif s.kind == "dungeon" then
-    detail = string.format("%d quests, group", #(s.quests or {}))
+    detail = string.format(Tr("%d quests, group"), #(s.quests or {}))
   elseif s.kind == "bind" then
     detail = s.inn and (GOLDHEX .. s.inn .. OFF) or ""
-    sub = "you will come back here: the stone saves the trip"
+    sub = Tr("you will come back here: the stone saves the trip")
   elseif s.kind == "hearth" then
-    detail = s.inn and ("back to " .. GOLDHEX .. s.inn .. OFF) or ""
+    detail = s.inn and (Tr("back to ") .. GOLDHEX .. s.inn .. OFF) or ""
   elseif s.kind == "abandon" then
-    detail = "log full: no longer worth it"
+    detail = Tr("log full: no longer worth it")
   elseif s.kind == "flight" then
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
-    sub = "the route flies from here later"
+    sub = Tr("the route flies from here later")
+  elseif s.kind == "train" then
+    detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
+    sub = Tr("new spells are waiting")
+  elseif s.kind == "vendor" then
+    detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
+    sub = Tr("food, water and ammo")
   end
   row.npc:SetText(detail)
   row.sub:SetText(sub)
@@ -482,9 +493,9 @@ end
 
 local function buildRoute(p)
   local side = p.side
-  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText("ROUTE")
+  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText(Tr("ROUTE"))
   -- toggle: dungeon quests in the route
-  local d = toggleRow(side, -16, "Dungeon quests", "in the route (group needed)",
+  local d = toggleRow(side, -16, Tr("Dungeon quests"), Tr("in the route (group needed)"),
     function() return SousouPathDB.dungeons ~= false end,
     function(v) SousouPathDB.dungeons = v; OFA.Recompute() end, 40, 186)
   p.dungToggle = d
@@ -494,7 +505,7 @@ local function buildRoute(p)
   p.viewBtns = {}
   local vb1 = CreateFrame("Button", nil, side)
   local vb2 = CreateFrame("Button", nil, side)
-  for i, spec in ipairs({ { vb1, "Stops (itinerary)", "stops" }, { vb2, "By zone (quest log)", "zones" } }) do
+  for i, spec in ipairs({ { vb1, Tr("Stops (itinerary)"), "stops" }, { vb2, Tr("By zone (quest log)"), "zones" } }) do
     local b, label, key = spec[1], spec[2], spec[3]
     b:SetSize(182, 22)
     b:SetPoint("TOPLEFT", 0, -78 - (i - 1) * 24)
@@ -509,9 +520,10 @@ local function buildRoute(p)
 
   text(side, 10, 4, -134, 180, "LEFT", GOLD):SetText("SUMMARY")
   p.sum = {}
+  OFA.Window.SumText = function() return p.sum[2] and p.sum[2]:GetText() or "" end
   for i = 1, 3 do p.sum[i] = text(side, 11, 4, -152 - (i - 1) * 16, 180) end
 
-  text(side, 10, 4, -208, 180, "LEFT", GOLD):SetText("QUEST STATES")
+  text(side, 10, 4, -208, 180, "LEFT", GOLD):SetText(Tr("QUEST STATES"))
   p.states = {}
   for i, k in ipairs({ "todo", "doing", "ready" }) do
     local sw = solid(side, "ARTWORK", ST_COLOR[k])
@@ -523,10 +535,10 @@ local function buildRoute(p)
     p.states[k] = text(side, 11, 134, -227 - (i - 1) * 20, 50, "RIGHT")
   end
   p.doneLine = text(side, 10, 4, -296, 184, "LEFT", { 0.6, 0.6, 0.6 })
-  p.doneLine:SetText("Shift on a quest: where to go")
+  p.doneLine:SetText(Tr("Shift on a quest: where to go"))
   -- the route is fixed once built: this rebuilds it from where you are now
-  p.recalc = button(side, "Recalculate route", 182, 22, function()
-    OFA.Route.Rebuild("asked by you")
+  p.recalc = button(side, Tr("Recalculate route"), 182, 22, function()
+    OFA.Route.Rebuild(Tr("asked by you"))
     OFA.Recompute()
   end)
   p.recalc:SetPoint("TOPLEFT", 0, -318)
@@ -560,30 +572,34 @@ local function refreshRoute(p)
   local counts = OFA.QuestList.Counts(rows, extra)
   for k, fs in pairs(p.states) do fs:SetText(tostring(counts[k] or 0)) end
   if plan.capped then
-    p.sum[1]:SetText("Max level"); p.sum[2]:SetText(""); p.sum[3]:SetText("")
+    p.sum[1]:SetText(Tr("Max level")); p.sum[2]:SetText(""); p.sum[3]:SetText("")
     for _, fs in pairs(p.states) do fs:SetText("0") end
     renderTable(p.v1, { { head = true, text = OFA.L.capped } }, ctx, fillRow)
     renderTable(p.v2, { { head = true, text = OFA.L.capped } }, ctx, fillRow)
     return
   end
   if OFA.Route.building then
-    p.sum[1]:SetText(GOLDHEX .. "Recalculating your route..." .. OFF)
+    p.sum[1]:SetText(GOLDHEX .. Tr("Recalculating your route...") .. OFF)
     p.sum[2]:SetText("")
   elseif plan.fromRoute then
-    p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.routeTo or plan.endLevel))
-    -- the time until the route's last level (the same as the wizard and the box), else to its end
-    local h = ((plan.levelAt and plan.levelAt[plan.routeTo or 0]) or plan.routeLeft or 0) / 3600
-    p.sum[2]:SetText(h >= 1 and string.format("~%d h to go", math.floor(h + 0.5)) or string.format("~%d min to go", math.floor(h * 60 + 0.5)))
+    p.sum[1]:SetText(string.format(Tr("Level %d  >  %d"), ctx.level, plan.routeTo or plan.endLevel))
+    -- the time until the route's last level: the same rule as the box (your real pace once measured, otherwise the
+    -- route's estimate, as the wizard); else to the end of the route
+    local secs = OFA.Guide.TimeToLevel(plan, ctx, plan.routeTo or 0) or plan.routeLeft or 0
+    -- written like the box ("3h 30m"), so the two read the same
+    local hm = secs >= 3600 and string.format(Tr("%dh %02dm"), math.floor(secs / 3600), math.floor(secs / 60) % 60)
+      or string.format("%dm", math.max(1, math.floor(secs / 60)))
+    p.sum[2]:SetText(string.format(Tr("%s to go"), hm))
   else
-    p.sum[1]:SetText(string.format("Level %d  >  %d", ctx.level, plan.endLevel))
-    p.sum[2]:SetText(string.format("~%d min estimated", math.floor(plan.seconds / 60 + 0.5)))
+    p.sum[1]:SetText(string.format(Tr("Level %d  >  %d"), ctx.level, plan.endLevel))
+    p.sum[2]:SetText(string.format(Tr("~%d min estimated"), math.floor(plan.seconds / 60 + 0.5)))
   end
   local addedNames = {}
   for _, z in ipairs(plan.added or {}) do if OFA.Zones[z] and #addedNames < 2 then addedNames[#addedNames + 1] = OFA.Zones[z].name end end
   if #addedNames > 0 then
     p.sum[3]:SetText(GOLDHEX .. "+ " .. table.concat(addedNames, ", ") .. ((#plan.added > 2) and string.format(" +%d", #plan.added - 2) or "") .. OFF)
   else
-    p.sum[3]:SetText(ctx.unknown and ctx.unknown > 0 and (DIMHEX .. ctx.unknown .. " log quests not in DB" .. OFF) or "")
+    p.sum[3]:SetText(ctx.unknown and ctx.unknown > 0 and (DIMHEX .. ctx.unknown .. Tr(" log quests not in DB") .. OFF) or "")
   end
 
   if view == "stops" then
@@ -608,7 +624,7 @@ local function refreshRoute(p)
       if open == nil then open = (g.level == current) end
       local zn = table.concat(g.zlist, ", ", 1, math.min(2, #g.zlist)) .. (#g.zlist > 2 and string.format(" +%d", #g.zlist - 2) or "")
       list[#list + 1] = { head = true, level = g.level,
-        text = string.format("%s  Level %d   %s%d stops  \194\183  %s|r", open and "-" or "+", g.level, DIMHEX, #g.stops, zn),
+        text = string.format(Tr("%s  Level %d   %s%d stops  \194\183  %s|r"), open and "-" or "+", g.level, DIMHEX, #g.stops, zn),
         toggle = function() p.open[g.level] = not open; W.Refresh() end }
       if open then
         for k, it in ipairs(g.stops) do
@@ -621,11 +637,11 @@ local function refreshRoute(p)
         end
       end
     end
-    if #list == 0 then list[1] = { head = true, text = "No stops: pick your zones in the Zones tab." } end
+    if #list == 0 then list[1] = { head = true, text = Tr("No stops: pick your zones in the Zones tab.") } end
     renderTable(p.v1, list, ctx, function(row, item, c)
       if item.head then fillRow(row, item, c) else fillStopRow(row, item, c) end
     end)
-    p.v1.hint:SetText("Stop = a place to go, with what to do there  |  Go = mark the stop on the map")
+    p.v1.hint:SetText(Tr("Stop = a place to go, with what to do there  |  Go = mark the stop on the map"))
   else
     -- like the quest log: by zone, and inside each zone first to turn in, then in progress, then to pick up
     local list = {}
@@ -637,9 +653,9 @@ local function refreshRoute(p)
         list[#list + 1] = { row = r, alt = alt }
       end
     end
-    if #list == 0 then list[1] = { head = true, text = "No quests to do: pick your zones in the Zones tab." } end
+    if #list == 0 then list[1] = { head = true, text = Tr("No quests to do: pick your zones in the Zones tab.") } end
     renderTable(p.v2, list, ctx, fillRow)
-    p.v2.hint:SetText("Go = mark the quest on the map  |  turned-in quests move to Completed")
+    p.v2.hint:SetText(Tr("Go = mark the quest on the map  |  turned-in quests move to Completed"))
   end
 end
 
@@ -648,7 +664,7 @@ local function buildCompleted(p)
   local side = p.side
   text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText("COMPLETED")
   p.cnt = text(side, 16, 4, -20, 180, "LEFT", { 0.3, 0.9, 0.4 })
-  text(side, 10, 4, -52, 180, "LEFT", GOLD):SetText("PROGRESS BY ZONE")
+  text(side, 10, 4, -52, 180, "LEFT", GOLD):SetText(Tr("PROGRESS BY ZONE"))
   p.zp = {}
   for i = 1, 8 do p.zp[i] = text(side, 11, 4, -72 - (i - 1) * 17, 184) end
   makeTable(p, DONE_LAYOUT)
@@ -658,7 +674,7 @@ local function refreshCompleted(p)
   local ctx = OFA.ctx
   if not ctx then return end
   local done = OFA.QuestList.Completed(ctx)
-  p.cnt:SetText(tostring(#done) .. " quests")
+  p.cnt:SetText(tostring(#done) .. Tr(" quests"))
   local zp = OFA.QuestList.ZoneProgress(ctx)
   for i, fs in ipairs(p.zp) do
     local z = zp[i]
@@ -672,22 +688,22 @@ local function refreshCompleted(p)
   end
   local list = {}
   for i, r in ipairs(done) do list[#list + 1] = { row = r, alt = (i % 2 == 1) } end
-  if #list == 0 then list[1] = { head = true, text = "No quests completed yet." } end
+  if #list == 0 then list[1] = { head = true, text = Tr("No quests completed yet.") } end
   renderTable(p, list, ctx)
-  p.hint:SetText((#list > NROWS and "mouse wheel to scroll  |  " or "") .. "quests you turned in (only those known to the database)")
+  p.hint:SetText((#list > NROWS and Tr("mouse wheel to scroll  |  ") or "") .. Tr("quests you turned in (only those known to the database)"))
 end
 
 ---------------------------------------------------------------- tab: zones
 local function buildZones(p)
   local side = p.side
-  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText("ACTIVE ZONES")
+  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText(Tr("ACTIVE ZONES"))
   p.zsum = text(side, 11, 4, -20, 180)
   local hint = side:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("TOPLEFT", 4, -50)
   hint:SetWidth(180)
   hint:SetJustifyH("LEFT")
-  hint:SetText("Pick the zones of your path to 60: the route orders them by XP/hour, moving from one to the next as you level. Dungeon and class quests are always included. Zones are grouped by typical level.")
-  local rec = button(side, "Use the recommended path", 180, 22, function()
+  hint:SetText(Tr("Pick the zones of your path to 60: the route orders them by XP/hour, moving from one to the next as you level. Dungeon and class quests are always included. Zones are grouped by typical level."))
+  local rec = button(side, Tr("Use the recommended path"), 180, 22, function()
     local raceID = OFA.RaceID()
     SousouPathDB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
     p.banners.autoCollapse()
@@ -707,7 +723,7 @@ end
 local function refreshZones(p)
   local n = 0
   for _, z in ipairs(OFA.ZoneList()) do if SousouPathDB.zones[z.area] then n = n + 1 end end
-  p.zsum:SetText(n > 0 and (GOLDHEX .. n .. OFF .. " selected") or (DIMHEX .. "none" .. OFF))
+  p.zsum:SetText(n > 0 and (GOLDHEX .. n .. OFF .. Tr(" selected")) or (DIMHEX .. "none" .. OFF))
   if not p.bannersInit then
     p.bannersInit = true
     p.banners.autoCollapse()
@@ -720,14 +736,14 @@ local DROWS, DROWH = 5, 70
 
 local function buildDungeons(p)
   local side, cont = p.side, p.content
-  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText("RECOMMENDED NOW")
+  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText(Tr("RECOMMENDED NOW"))
   p.dsum = text(side, 12, 4, -20, 184)
   p.dsub = text(side, 10, 4, -38, 184, "LEFT", { 0.6, 0.6, 0.6 })
   local hint = side:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("TOPLEFT", 4, -66)
   hint:SetWidth(180)
   hint:SetJustifyH("LEFT")
-  hint:SetText("The suggestion takes into account your level and the linked quests (pre-chains included). With dungeon quests on, the planner puts them in the route. Sorted by level: mouse wheel to scroll.")
+  hint:SetText(Tr("The suggestion takes into account your level and the linked quests (pre-chains included). With dungeon quests on, the planner puts them in the route. Sorted by level: mouse wheel to scroll."))
 
   p.drows = {}
   for i = 1, DROWS do
@@ -742,11 +758,11 @@ local function buildDungeons(p)
     row.quests = text(row, 10, 12, -43, 300, "LEFT", { 0.75, 0.75, 0.75 })
     -- badge bottom right, under the buttons (it used to run into the Entrance button)
     row.badge = text(row, 10, 330, -43, 218, "RIGHT", GOLD)
-    row.btnGo = button(row, "Entrance", 80, 22, function(self)
+    row.btnGo = button(row, Tr("Entrance"), 80, 22, function(self)
       if type(self.entrance) == "table" then OFA.Arrow.PointTo(self.entrance) end
     end)
     row.btnGo:SetPoint("TOPRIGHT", -100, -8)
-    row.btnIgn = button(row, "Ignore", 80, 22, function(self)
+    row.btnIgn = button(row, Tr("Ignore"), 80, 22, function(self)
       if type(self.id) ~= "string" then return end
       SousouPathDB.ignoredDungeons[self.id] = (not SousouPathDB.ignoredDungeons[self.id]) or nil
       OFA.Recompute()
@@ -770,7 +786,7 @@ local function refreshDungeons(p)
   local sug = OFA.suggestion
   if sug then
     p.dsum:SetText(GOLDHEX .. sug.dungeon.name .. OFF)
-    p.dsub:SetText(string.format("%d linked quests, %d in log", sug.n, #sug.active))
+    p.dsub:SetText(string.format(Tr("%d linked quests, %d in log"), sug.n, #sug.active))
   else
     p.dsum:SetText(DIMHEX .. "none" .. OFF)
     p.dsub:SetText("")
@@ -787,16 +803,16 @@ local function refreshDungeons(p)
       row.name:SetTextColor(gray, gray, gray)
       local badge = ""
       if a.ignored then badge = "IGNORED"
-      elseif sug and sug.dungeon.id == d.id then badge = "RECOMMENDED NOW"
-      elseif a.inRange then badge = "in your range" end
+      elseif sug and sug.dungeon.id == d.id then badge = Tr("RECOMMENDED NOW")
+      elseif a.inRange then badge = Tr("in your range") end
       row.badge:SetText(badge)
       local Z = OFA.Zones[d.entrance.z]
-      row.info:SetText(string.format("lvl %d-%d  |  ~%d min  |  entrance: %s %.1f, %.1f%s", d.rec[1], d.rec[2], d.minutes,
-        Z and Z.name or "?", d.entrance.x, d.entrance.y, d.verify and "  (to verify)" or ""))
-      row.quests:SetText(string.format("%d linked quests available, %d already in log", #a.avail, #a.active))
+      row.info:SetText(string.format(Tr("lvl %d-%d  |  ~%d min  |  entrance: %s %.1f, %.1f%s"), d.rec[1], d.rec[2], d.minutes,
+        Z and Z.name or "?", d.entrance.x, d.entrance.y, d.verify and Tr("  (to verify)") or ""))
+      row.quests:SetText(string.format(Tr("%d linked quests available, %d already in log"), #a.avail, #a.active))
       row.btnGo.entrance = { z = d.entrance.z, x = d.entrance.x, y = d.entrance.y }
       row.btnIgn.id = d.id
-      row.btnIgn.label:SetText(a.ignored and "Restore" or "Ignore")
+      row.btnIgn.label:SetText(a.ignored and Tr("Restore") or Tr("Ignore"))
     else
       row:Hide()
     end
@@ -806,38 +822,40 @@ end
 ---------------------------------------------------------------- tab: options
 local function buildOptions(p)
   local side, cont = p.side, p.content
-  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText("OPTIONS")
+  text(side, 10, 4, -2, 180, "LEFT", GOLD):SetText(Tr("OPTIONS"))
   local hint = side:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("TOPLEFT", 4, -20)
   hint:SetWidth(180)
   hint:SetJustifyH("LEFT")
-  hint:SetText("Drag the box and the arrow wherever you like: the position is saved. The same options are in Options > AddOns > SousouPath.")
+  hint:SetText(Tr("Drag the box and the arrow wherever you like: the position is saved. The same options are in Options > AddOns > SousouPath."))
+  p.lang = OFA.UIKit.langPicker(side, 180)
+  p.lang:SetPoint("TOPLEFT", 4, -110)
 
   local DB = function() return SousouPathDB end
   local specs = {
-    { "Include elite quests", "They need a group.",
+    { Tr("Group elite quests"), Tr("Off: only elites you outlevel by 4."),
       function() return DB().allowElite end, function(v) DB().allowElite = v; OFA.Recompute() end },
-    { "Blizzard waypoint", "Marker on map and tracker.",
+    { Tr("Blizzard waypoint"), Tr("Marker on map and tracker."),
       function() return DB().waypoint end, function(v) DB().waypoint = v; OFA.Recompute() end },
-    { "On-screen arrow", "With the distance to the step.",
+    { Tr("On-screen arrow"), Tr("With the distance to the step."),
       function() return DB().arrow end, function(v) DB().arrow = v; OFA.Recompute() end },
-    { "Quest item button", "Use the step's item from the box.",
+    { Tr("Quest item button"), Tr("Use the step's item from the box."),
       function() return DB().useItem ~= false end, function(v) DB().useItem = v; OFA.Recompute() end },
-    { "\"Next step\" box", "The compact HUD.",
+    { Tr("\"Next step\" box"), Tr("The compact HUD."),
       function() return DB().shown ~= false end, function(v) if v then OFA.UI.Show() else OFA.UI.Hide() end end },
-    { "Lock box and arrow", "No dragging.",
+    { Tr("Lock box and arrow"), Tr("No dragging."),
       function() return DB().locked end, function(v) DB().locked = v end },
-    { "Minimap button", "Shift + right-click: route.",
+    { Tr("Minimap button"), Tr("Shift + right-click: route."),
       function() return not DB().minimap.hide end, function(v) OFA.Minimap.SetShown(v) end },
-    { "Quests on the map", "Available and in progress, no grey.",
+    { Tr("Quests on the map"), Tr("Available and in progress, no grey."),
       function() return DB().pins.map end, function(v) DB().pins.map = v; OFA.MapPins.Refresh() end },
-    { "Quests on the minimap", "Same pins, within range.",
+    { Tr("Quests on the minimap"), Tr("Same pins, within range."),
       function() return DB().pins.minimap end, function(v) DB().pins.minimap = v; OFA.MapPins.Refresh() end },
-    { "Dungeon quests", "Inside the route (group needed).",
+    { Tr("Dungeon quests"), Tr("Inside the route (group needed)."),
       function() return DB().dungeons ~= false end, function(v) DB().dungeons = v; OFA.Recompute() end },
-    { "Expand zones automatically", "Adds a zone when quests run out.",
+    { Tr("Expand zones automatically"), Tr("Adds a zone when quests run out."),
       function() return DB().autoZones ~= false end, function(v) DB().autoZones = v; OFA.Recompute() end },
-    { "Markers on NPCs and mobs", "Star over the step NPC, skull over its mobs.",
+    { Tr("Markers on NPCs and mobs"), Tr("Star over the step NPC, skull over its mobs."),
       function() return DB().marks ~= false end, function(v) OFA.Marks.Toggle(v) end },
   }
   p.toggles = {}
@@ -854,28 +872,29 @@ local function buildOptions(p)
   end
 
   p.style = styleSelector(cont, 12, -228, 130)
-  local b1 = button(cont, "Re-attach the arrow to the box", 210, 24, function()
+  local b1 = button(cont, Tr("Re-attach the arrow to the box"), 210, 24, function()
     DB().arrowPos = nil
     OFA.Arrow.Reanchor()
   end)
   b1:SetPoint("TOPLEFT", 10, -284)
-  local b2 = button(cont, "Restore ignored quests and dungeons", 210, 24, function()
+  local b2 = button(cont, Tr("Restore ignored quests and dungeons"), 210, 24, function()
     DB().ignored = {}
     DB().ignoredDungeons = {}
     OFA.Recompute()
   end)
   b2:SetPoint("TOPLEFT", 230, -284)
-  local b3 = button(cont, "Run the setup wizard again", 210, 24, function()
+  local b3 = button(cont, Tr("Run the setup wizard again"), 210, 24, function()
     OFA.Window.Toggle()
     OFA.Wizard.Open()
   end)
   b3:SetPoint("TOPLEFT", 10, -316)
-  local b4 = button(cont, "Open in the game's AddOns menu", 210, 24, function() OFA.BlizzOptions.Open() end)
+  local b4 = button(cont, Tr("Open in the game's AddOns menu"), 210, 24, function() OFA.BlizzOptions.Open() end)
   b4:SetPoint("TOPLEFT", 230, -316)
 end
 
 local function refreshOptions(p)
   for _, t in ipairs(p.toggles) do t.refresh() end
+  if p.lang then p.lang.refresh() end
   if p.style then p.style.refresh() end
 end
 
@@ -939,7 +958,7 @@ local function buildHeader()
   if STANDARD_TEXT_FONT then sub:SetFont(STANDARD_TEXT_FONT, 9, "") end
   sub:SetPoint("TOPLEFT", 98, -52)
   sub:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-  sub:SetText("FOREVER LEVELING PLANNER")
+  sub:SetText(Tr("FOREVER LEVELING PLANNER"))
 
   local close = button(header, "X", 26, 22, function() win:Hide() end)
   close:SetPoint("TOPRIGHT", -10, -10)
@@ -978,7 +997,9 @@ function W.Create()
     b.line:SetHeight(2)
     b.fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     b.fs:SetPoint("CENTER")
-    b.fs:SetText(t.label)
+    b.fs:SetWidth(tw - 6)
+    if b.fs.SetWordWrap then b.fs:SetWordWrap(false) end
+    b.fs:SetText(Tr(t.label))
     b.key = t.key
     b:SetScript("OnClick", function() W.SelectTab(t.key) end)
     tabButtons[t.key] = b
@@ -988,7 +1009,7 @@ function W.Create()
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
-  foot:SetText("SousouPath v1.0.11  |  data: Questie (Forever)  |  /sp")
+  foot:SetText("SousouPath v" .. (OFA.VERSION or "?") .. "  |  data: Questie (Forever)  |  /sp")
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win
@@ -1031,7 +1052,51 @@ function W.Toggle(tab)
 end
 
 -- shared graphics kit (used by the wizard)
+-- language of the addon's texts: a button that goes through the languages and, when the choice changes, an
+-- "Apply" button that reloads the interface (the texts are built once). The names of the game follow the client.
+local function langPicker(parent, w)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(w or 180, 48)
+  local cap = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  cap:SetPoint("TOPLEFT", 0, 0)
+  cap:SetText(Tr("Language of the texts"))
+  local function nameOf(code)
+    for _, l in ipairs(OFA.LANGS) do if l[1] == code then return Tr(l[2]) end end
+    return code
+  end
+  local function index(code)
+    for i, l in ipairs(OFA.LANGS) do if l[1] == code then return i end end
+    return 1
+  end
+  local pending
+  local apply
+  local cycle = button(f, "", (w or 180) - 70, 22, function(self)
+    local i = index(pending or (SousouPathDB and SousouPathDB.lang) or "auto") % #OFA.LANGS + 1
+    pending = OFA.LANGS[i][1]
+    self.label:SetText(nameOf(pending))
+    if pending ~= ((SousouPathDB and SousouPathDB.lang) or "auto") then apply:Show() else apply:Hide() end
+  end)
+  cycle:SetPoint("TOPLEFT", 0, -16)
+  apply = button(f, Tr("Apply"), 64, 22, function()
+    if not pending then return end
+    SousouPathDB.lang = pending
+    OFA.ApplyLanguage()
+    if ReloadUI then ReloadUI() end
+  end)
+  apply:SetPoint("LEFT", cycle, "RIGHT", 6, 0)
+  apply:Hide()
+  f.refresh = function()
+    pending = nil
+    cycle.label:SetText(nameOf((SousouPathDB and SousouPathDB.lang) or "auto"))
+    apply:Hide()
+  end
+  f.cycle, f.apply = cycle, apply
+  f.refresh()
+  return f
+end
+
 OFA.UIKit = {
   solid = solid, frameBorder = frameBorder, text = text, gradient = gradient, circle = circle,
   button = button, toggleRow = toggleRow, switch = switch, styleSelector = styleSelector, GOLD = GOLD,
+  langPicker = langPicker,
 }

@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local K = OFA.UIKit
 local M = {}
 OFA.Minimap = M
@@ -36,10 +37,10 @@ local function tooltip(self)
     GameTooltip:AddLine(main, 1, 1, 1)
   end
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine("Left-click: show/hide box and arrow", 0.8, 0.8, 0.8)
-  GameTooltip:AddLine("Right-click: options", 0.8, 0.8, 0.8)
-  GameTooltip:AddLine("Shift + right-click: open the route", 1, 0.85, 0.4)
-  GameTooltip:AddLine("Drag: move the button", 0.6, 0.6, 0.6)
+  GameTooltip:AddLine(Tr("Left-click: show/hide box and arrow"), 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(Tr("Right-click: options"), 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(Tr("Shift + right-click: open the route"), 1, 0.85, 0.4)
+  GameTooltip:AddLine(Tr("Drag: move the button"), 0.6, 0.6, 0.6)
   GameTooltip:Show()
 end
 

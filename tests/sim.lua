@@ -5,9 +5,11 @@ local order = {
 }
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
+order[#order + 1] = "Data/Fixes.lua"
+order[#order + 1] = "Data/Elite.lua"
 order[#order + 1] = "Data/Paths.lua"
 order[#order + 1] = "Data/ItemStarts.lua"
-for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua", "Core/FlightPoints.lua", "Core/Hearth.lua" }) do
+for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua", "Core/FlightPoints.lua", "Core/Errands.lua", "Core/Hearth.lua" }) do
   order[#order + 1] = f
 end
 for _, f in ipairs(order) do
@@ -22,6 +24,7 @@ local function makeCtx(o)
     zones = o.zones or { [12] = true }, ignored = {}, ignoredDungeons = {},
     profile = OFA.Profiles.route, dungeons = (o.dungeons ~= false),
     raceBit = o.raceBit or 1, classBit = o.classBit or 1, faction = o.faction or 'A', allowElite = false,
+    classID = o.classID or (math.floor(math.log(o.classBit or 1) / math.log(2) + 0.5) + 1),
     xpOverride = {}, stopLevel = o.stopLevel,
   }
   return ctx
@@ -649,7 +652,10 @@ do
   check(first[94485] and first[94486] and first[94487], "the 3 quests of the NPC you stand next to are picked up first")
   local back = 0
   for k = 4, #plan.steps do local st = plan.steps[k]; if st.kind == "turnin" and (st.q == 94485 or st.q == 94486 or st.q == 94487) then back = math.max(back, k) end end
-  check(back > 0 and back <= 15, "and turned in before leaving the area (step " .. back .. ")")
+  -- turned in without leaving the zone in between (no trip away and back)
+  local left = false
+  for k = 1, back do if plan.steps[k].z ~= 16593 then left = true end end
+  check(back > 0 and not left, "and turned in before leaving the zone (step " .. back .. ")")
 end
 
 -- Skyborne route on Zephras Isle (built and optimized like in game): Elegael Thornpaw's 3 quests are done in ONE
@@ -690,13 +696,77 @@ do
   check(A.wailingcaverns and H.wailingcaverns and A.thedeadmines and H.thedeadmines, "open-world dungeons for both")
 end
 
+-- endgame reputation quests (Naxxramas crafting, Ahn'Qiraj, quartermasters) are not in the leveling data
+do
+  check(not OFA.Data.quests[9128] and not OFA.Data.quests[8747] and not OFA.Data.quests[5504], "no endgame reputation quests (The Elemental Equation...)")
+  check(OFA.Data.quests[1369] and OFA.Data.quests[6031], "leveling reputation quests kept (Broken Tears, Runecloth)")
+end
+
+-- coordinates of the zones Forever redrew (Stormwind, Redridge, Mulgore, Eastern Plaguelands): as in the game
+do
+  local a = OFA.Data.quests[6021].f
+  check(math.abs(a.x - 69.93) < 0.1 and math.abs(a.y - 53.72) < 0.1, "Caretaker Alen at Light's Hope (69.9, 53.7)")
+  local function svc(name)
+    for _, list in pairs(OFA.Services) do for _, e in ipairs(list) do if e[4] == name then return e end end end
+  end
+  local b, al = svc("Innkeeper Brianna"), svc("Innkeeper Allison")
+  check(b and math.abs(b[2] - 21.92) < 0.1, "Lakeshire innkeeper at 21.9 (Redridge)")
+  check(al and math.abs(al[2] - 60.39) < 0.1 and math.abs(al[3] - 75.27) < 0.1, "Stormwind innkeeper at 60.4, 75.3")
+end
+
+-- quest data as in QuestieDB 1.1.7: "Oh No Ye Don't!" comes after "Oi!" (paladins, from level 54)
+do
+  local q = OFA.Data.quests[84319]
+  check(q and q.pre and q.pre[1] == 84318 and q.classes == 2 and q.min == 54, "Oh No Ye Don't! after Oi! (paladin, 54)")
+  local s1, s2 = OFA.Data.quests[84414], OFA.Data.quests[84332]
+  check(s1.pre and s1.pre[1] == 84330 and s2.pre and s2.pre[1] == 84414, "Send Me On Me Way after the Stratholme quest, the chest after it")
+end
+
+-- elites: Plaguewood buildings guarded by elites (When Smokey Sings): not alone at 59, yes with group quests on,
+-- yes alone once you outlevel them by 4
+do
+  local R = OFA.Router
+  R.Prepare()
+  local q = OFA.Data.quests[6041]
+  check(q.eliteLvl and q.eliteLvl >= 57, "When Smokey Sings needs elites (" .. tostring(q.eliteLvl) .. ")")
+  local c = makeCtx({ level = 59, completed = { [6026] = true } })
+  local sim = { lvl = 59, completed = c.completed, active = {}, rep = {} }
+  local o = { ignoreZone = true, ignoreDungeon = true, maxOver = 60 }
+  check(not R.eligible(q, c, sim, o), "not suggested alone at 59")
+  c.allowElite = true
+  check(R.eligible(q, c, sim, o), "suggested with group elite quests on")
+  c.allowElite = false; sim.lvl = q.eliteLvl + R.SOLO_ELITE
+  check(R.eligible(q, c, sim, o), "suggested alone once you outlevel the elites")
+end
+
+-- zones: a quest given in a chosen zone with its objectives in another one (Toxic Horrors: Winterspring > Felwood)
+-- is not suggested, and not followed when already in the log
+do
+  local R = OFA.Router
+  local q = OFA.Data.quests[5086]
+  local c = makeCtx({ level = 59, zones = { [618] = true, [139] = true } })
+  c.allowElite = true
+  check(q and q.oz == 361 and not R.ZonesOk(q, c), "Toxic Horrors: objectives in Felwood, not chosen")
+  check(not R.ActiveOk(q, c, 59, false), "Toxic Horrors in the log: not on the route")
+  c.zones[361] = true
+  check(R.ActiveOk(q, c, 59, false), "... with Felwood chosen: on the route")
+end
+
+-- world PvP / event quests (placeholder objective names): never in the route
+do
+  OFA.Router.Prepare()
+  local q = OFA.Data.quests[9664]
+  check(q and q.event, "Establishing New Outposts (tower captures) is an event quest")
+  check(not OFA.Router.eligible(q, makeCtx({ level = 60, zones = { [139] = true } }), { lvl = 60, completed = {}, active = {}, rep = {} }, { ignoreZone = true }), "... never suggested")
+end
+
 -- second pass: the reordered route is valid (order, chains, level, quest log) and not slower than the planned one
 do
   local c = makeCtx({ level = 1, pos = { z = 12, x = 48, y = 42 }, zones = OFA.ZonePicker.Path(1, "A") })
   c.autoZones = true
   local st = OFA.Sim.New(c)
   while not OFA.Sim.Advance(st) do end
-  check(st.planSeconds and st.seconds <= st.planSeconds, "optimized route not slower")
+  check(st.planSeconds and st.seconds - (st.errandSecs or 0) <= st.planSeconds, "optimized route not slower (service stops aside)")
   local picked, objd, turned, log, peak, lv, xp = {}, {}, {}, 0, 0, 1, 0
   local nAband
   local turnedBy = {}
@@ -754,6 +824,32 @@ do
   local nfp = 0
   for _ in pairs(fps) do nfp = nfp + 1 end
   print(string.format("flight points to unlock: %d", nfp))
+  -- service stops: a warrior trainer of the right faction every few levels, a merchant now and then
+  local trainersOk = {}
+  for _, e in ipairs(OFA.Services.trainer) do if e[6] == 1 and (e[5] == "A" or e[5] == "AH") then trainersOk[e[4]] = true end end
+  local repairOk = {}
+  for _, e in ipairs(OFA.Services.repair) do if e[5] == "A" or e[5] == "AH" then repairOk[e[4]] = true end end
+  local lastTrain, maxGap, nTrain, nVend, badSvc, lastV, maxVGap = 1, 0, 0, 0, 0, 0, 0
+  for _, r in ipairs(st.steps) do
+    if r[1] == "train" then
+      nTrain = nTrain + 1
+      if not trainersOk[r[10]] then badSvc = badSvc + 1 end
+      if r[6] - lastTrain > maxGap then maxGap = r[6] - lastTrain end
+      if os.getenv("SVC") then print("   train", r[6], r[3], r[10]) end
+      lastTrain = r[6]
+    elseif r[1] == "vendor" then
+      nVend = nVend + 1
+      if not repairOk[r[10]] then badSvc = badSvc + 1 end
+      if r[8] - lastV > maxVGap then maxVGap = r[8] - lastV end
+      lastV = r[8]
+    end
+  end
+  check(badSvc == 0, "service stops at the right NPCs: " .. badSvc)
+  check(nTrain >= 15 and maxGap <= 6, string.format("class trainer every few levels (%d visits, max gap %d levels)", nTrain, maxGap))
+  check(nVend >= 5, "merchant stops: " .. nVend)
+  print(string.format("service stops: %d trainer visits (max gap %d levels), %d merchant stops (max gap %.1f h), +%.1f h",
+    nTrain, maxGap, nVend, maxVGap / 3600, (st.errandSecs or 0) / 3600))
+  print(string.format("  trainer %.1f h, merchant %.1f h", OFA.Errands.stats.train / 3600, OFA.Errands.stats.vendor / 3600))
   check(nb > 0 and nh > 0 and (st.hearthSaved or 0) > 3600, "hearthstone used on the human route")
   print(string.format("hearthstone: %d binds, %d uses, %.1f h saved", nb, nh, (st.hearthSaved or 0) / 3600))
 end

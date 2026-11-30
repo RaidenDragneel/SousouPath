@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local U = OFA.Util
 local K = OFA.UIKit
 local W = {}
@@ -48,9 +49,9 @@ local function buildWelcome(p)
   ui.hello = para(p, 18, 0, 0, PW)
   ui.who = para(p, 13, 0, -30, PW, GOLD)
   para(p, 12, 0, -62, PW, { 0.85, 0.85, 0.85 }):SetText(
-    "SousouPath takes you from level 1 to 60: pick the zones you want to level in and it builds the best route by "
-      .. "itself (class quests and dungeons included), checking what you have already done. Then you follow it like a "
-      .. "guide. You can change everything any time with /sp.")
+    Tr("SousouPath takes you from level 1 to 60: pick the zones you want to level in and it builds the best route by ")
+      .. Tr("itself (class quests and dungeons included), checking what you have already done. Then you follow it like a ")
+      .. Tr("guide. You can change everything any time with /sp."))
   -- flight points: the game tells which ones you know only on a flight master's map
   local b = CreateFrame("Frame", nil, p)
   b:SetSize(PW, 46)
@@ -59,13 +60,15 @@ local function buildWelcome(p)
   local edge = b:CreateTexture(nil, "BORDER"); edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(3)
   edge:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
   b.text = para(b, 11, 12, -7, PW - 160, { 0.92, 0.88, 0.75 })
-  b.go = K.button(b, "Show the way", 120, 22, function()
+  b.go = K.button(b, Tr("Show the way"), 120, 22, function()
     local ctx = OFA.BuildContext()
     local fm = ctx.pos and OFA.Guide.NearestService("flight", ctx, ctx.pos)
     if fm and OFA.Arrow then OFA.Arrow.Detour(fm) end
   end)
   b.go:SetPoint("RIGHT", -10, 0)
   ui.flightBanner = b
+  ui.lang = K.langPicker(p, 200)
+  ui.lang:SetPoint("TOPRIGHT", 0, 0)
   ui.note = para(p, 11, 0, -172, PW, { 0.65, 0.65, 0.65 })
 end
 
@@ -94,11 +97,11 @@ function W.RefreshFlights()
   local level = UnitLevel("player") or 1
   local CDB = SousouPathCharDB
   if CDB and CDB.flightsRead then
-    b.text:SetText("|cff7fe07fFlight points read: " .. U.count(CDB.flights or {}) .. " zones.|r The route uses the flights you really know.")
+    b.text:SetText(Tr("|cff7fe07fFlight points read: ") .. U.count(CDB.flights or {}) .. Tr(" zones.|r The route uses the flights you really know."))
     b.go:Hide(); b:Show()
   elseif W.FlightsWorthIt() then
-    b.text:SetText("For the best route, go to the nearest flight master and open its map: SousouPath reads the "
-      .. "flights you know (the game shows them only there). Then continue.")
+    b.text:SetText(Tr("For the best route, go to the nearest flight master and open its map: SousouPath reads the ")
+      .. Tr("flights you know (the game shows them only there). Then continue."))
     b.go:Show(); b:Show()
   else
     b:Hide()          -- no flights known yet, or the flight master is far: not worth the trip
@@ -114,19 +117,19 @@ end
 
 local function refreshWelcome()
   local name, race, class, level, raceID = charInfo()
-  ui.hello:SetText("Hi, " .. WHITEHEX .. name .. OFF .. "!")
-  ui.who:SetText(string.format("%s %s  -  level %d", race, class, level))
+  ui.hello:SetText(Tr("Hi, ") .. WHITEHEX .. name .. OFF .. "!")
+  ui.who:SetText(string.format(Tr("%s %s  -  level %d"), race, class, level))
   local notes = {}
   if level >= (OFA.MAX_LEVEL or 60) then
-    notes[#notes + 1] = "You are at max level: SousouPath is for leveling and stays off on this character."
+    notes[#notes + 1] = Tr("You are at max level: SousouPath is for leveling and stays off on this character.")
   end
-  notes[#notes + 1] = "Data: Questie (Forever), including the new Forever quests and dungeons. New quests not yet in the database will show in your log but not in the plan."
+  notes[#notes + 1] = Tr("Data: Questie (Forever), including the new Forever quests and dungeons. New quests not yet in the database will show in your log but not in the plan.")
   ui.note:SetText(table.concat(notes, "\n\n"))
 end
 
 local function buildZones(p)
   ui.zhint = para(p, 11, 0, 0, 380, { 0.7, 0.7, 0.7 })
-  local b = K.button(p, "Use the recommended path", 190, 22, function()
+  local b = K.button(p, Tr("Use the recommended path"), 190, 22, function()
     local _, _, _, level, raceID = charInfo()
     choice.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, level)
     ui.banners.autoCollapse()
@@ -149,14 +152,14 @@ function W.RefreshZones()
     for _ in pairs(choice.zones) do n = n + 1 end
     local lvl = select(4, charInfo())
     local hidden = (ui.banners and ui.banners.hidden or 0)
-    local text = string.format("Pick ALL the zones of your path to 60 (not just those for your level): the route orders them by XP/hour. Zones selected: %d%s",
-      n, hidden > 0 and string.format("  |  %d zones below level %d hidden", hidden, lvl) or "")
+    local text = string.format(Tr("Pick ALL the zones of your path to 60 (not just those for your level): the route orders them by XP/hour. Zones selected: %d%s"),
+      n, hidden > 0 and string.format(Tr("  |  %d zones below level %d hidden"), hidden, lvl) or "")
     local foreign = OFA.ZonePicker.ForeignStarts(choice.zones, OFA.RaceID())
     if #foreign > 0 then
       -- two lines at most (the banners start right below): the warning replaces the general hint
       local f = foreign[1]
-      text = string.format("|cffff9a4d%s is the %s starting zone%s: a long trip for you, some quests are for them only.|r Selected: %d",
-        f.name, f.race, #foreign > 1 and string.format(" (+%d)", #foreign - 1) or "", n)
+      text = string.format(Tr("|cffff9a4d%s is the %s starting zone%s: a long trip for you, some quests are for them only.|r Selected: %d"),
+        f.name, Tr(f.race), #foreign > 1 and string.format(" (+%d)", #foreign - 1) or "", n)
     end
     ui.zhint:SetText(text)
   end
@@ -164,13 +167,13 @@ end
 
 local function buildOptions(p)
   local specs = {
-    { "Dungeon quests in the route", "They give a lot of XP: the route includes them even outside your zones (group needed).", "dungeons" },
-    { "Expand zones automatically", "When your zones run out of quests, adds the best nearby zone.", "autoZones" },
-    { "Include elite quests", "Quests that need a group. Off: the planner skips them.", "allowElite" },
-    { "Blizzard map pin on the step", "Off by default: the arrow and its radar already guide you.", "waypoint" },
-    { "On-screen arrow", "Arrow with the distance to the next step. Drag it wherever you like.", "arrow" },
-    { "Show the \"Next step\" box", "The compact list with the quests of the current stop.", "shown" },
-    { "Lock box and arrow position", "Prevents dragging them by mistake.", "locked" },
+    { Tr("Dungeon quests in the route"), Tr("They give a lot of XP: the route includes them even outside your zones (group needed)."), "dungeons" },
+    { Tr("Expand zones automatically"), Tr("When your zones run out of quests, adds the best nearby zone."), "autoZones" },
+    { Tr("Group elite quests"), Tr("Quests with elites you cannot beat alone. Off: only those you outlevel by 4 or more."), "allowElite" },
+    { Tr("Blizzard map pin on the step"), Tr("Off by default: the arrow and its radar already guide you."), "waypoint" },
+    { Tr("On-screen arrow"), Tr("Arrow with the distance to the next step. Drag it wherever you like."), "arrow" },
+    { Tr("Show the \"Next step\" box"), Tr("The compact list with the quests of the current stop."), "shown" },
+    { Tr("Lock box and arrow position"), Tr("Prevents dragging them by mistake."), "locked" },
   }
   ui.opts = {}
   for i, sp in ipairs(specs) do
@@ -214,7 +217,7 @@ local function buildSummary(p)
   ui.spinDot:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.5)
   ui.loadTitle = para(load, 16, 0, -150, PW, { 1, 1, 1 })
   ui.loadTitle:SetJustifyH("CENTER")
-  ui.loadTitle:SetText("Building your route...")
+  ui.loadTitle:SetText(Tr("Building your route..."))
   ui.loadInfo = para(load, 11, 0, -176, PW, { 0.58, 0.63, 0.73 })
   ui.loadInfo:SetJustifyH("CENTER")
   ui.loadBarBg = Sk.Pill(load, "ARTWORK")
@@ -230,7 +233,7 @@ local function buildSummary(p)
   ui.tiles = {}
   local tw = (PW - 3 * 12) / 4
   for i = 1, 4 do ui.tiles[i] = tile(res, (i - 1) * (tw + 12), 0, tw, 60) end
-  K.text(res, 10, 0, -76, 300, "LEFT", GOLD):SetText("YOUR PATH")
+  K.text(res, 10, 0, -76, 300, "LEFT", GOLD):SetText(Tr("YOUR PATH"))
   ui.path = {}
   for i = 1, 14 do
     local col, row = (i <= 7) and 0 or 1, (i - 1) % 7
@@ -246,7 +249,7 @@ local function buildSummary(p)
     r.lv = K.text(r, 11, PW / 2 - 92, -3, 70, "RIGHT", { 0.58, 0.63, 0.73 })
     ui.path[i] = r
   end
-  K.text(res, 10, 0, -236, 300, "LEFT", GOLD):SetText("FIRST STEPS")
+  K.text(res, 10, 0, -236, 300, "LEFT", GOLD):SetText(Tr("FIRST STEPS"))
   ui.first = para(res, 12, 0, -254, PW, { 0.93, 0.95, 1 })
   ui.sum = para(res, 10, 0, -282, PW, { 0.58, 0.63, 0.73 })
   ui.sum2 = para(res, 10, 0, -300, PW, { 0.45, 0.50, 0.60 })
@@ -263,9 +266,9 @@ local function buildSummary(p)
     if not ui.sim.done then OFA.Sim.Advance(ui.sim) end
     local sm = OFA.Sim.Summary(ui.sim)
     if ui.sim.planned and not ui.sim.done then
-      ui.loadInfo:SetText(string.format("%d quests  \194\183  shortening the trips...", sm.quests))
+      ui.loadInfo:SetText(string.format(Tr("%d quests  \194\183  shortening the trips..."), sm.quests))
     else
-      ui.loadInfo:SetText(string.format("level %d  \194\183  %d quests  \194\183  %d dungeons", ui.sim.ctx.level, sm.quests, sm.dungeons))
+      ui.loadInfo:SetText(string.format(Tr("level %d  \194\183  %d quests  \194\183  %d dungeons"), ui.sim.ctx.level, sm.quests, sm.dungeons))
     end
     local frac = math.max(0.02, math.min(1, sm.progress))
     ui.loadBar:Place(ui.load, "TOPLEFT", (PW - 320) / 2, -204, 320 * frac, 6)
@@ -277,7 +280,7 @@ local function buildSummary(p)
   end)
 end
 
-local function yn(v) return v and "yes" or "no" end
+local function yn(v) return v and Tr("yes") or Tr("no") end
 
 function W.ShowResult(sm)
   ui.lastSummary = sm
@@ -287,20 +290,20 @@ function W.ShowResult(sm)
   local t = ui.tiles
   if sm.reached then
     t[1].big:SetText(string.format("~%d h", math.floor(sm.hours + 0.5)))
-    t[1].small:SetText("to level " .. maxL)
+    t[1].small:SetText(Tr("to level ") .. maxL)
   else
-    t[1].big:SetText("lvl " .. sm.toLevel)
-    t[1].small:SetText(string.format("in ~%d h (add zones to go on)", math.floor(sm.hours + 0.5)))
+    t[1].big:SetText(Tr("lvl ") .. sm.toLevel)
+    t[1].small:SetText(string.format(Tr("in ~%d h (add zones to go on)"), math.floor(sm.hours + 0.5)))
   end
-  t[2].big:SetText(tostring(sm.quests)); t[2].small:SetText("quests")
-  t[3].big:SetText(tostring(sm.dungeons)); t[3].small:SetText(choice.dungeons and "dungeon runs" or "dungeons (off)")
-  t[4].big:SetText(tostring(#sm.zones)); t[4].small:SetText("main zones")
+  t[2].big:SetText(tostring(sm.quests)); t[2].small:SetText(Tr("quests"))
+  t[3].big:SetText(tostring(sm.dungeons)); t[3].small:SetText(choice.dungeons and Tr("dungeon runs") or "dungeons (off)")
+  t[4].big:SetText(tostring(#sm.zones)); t[4].small:SetText(Tr("main zones"))
   t[1].big:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
   for i, r in ipairs(ui.path) do
     local z = sm.zones[i]
     if z then
       r.name:SetText(z.name)
-      r.lv:SetText(z.from == z.to and ("lvl " .. z.from) or string.format("lvl %d-%d", z.from, z.to))
+      r.lv:SetText(z.from == z.to and (Tr("lvl ") .. z.from) or string.format(Tr("lvl %d-%d"), z.from, z.to))
       r:Show()
     else
       r:Hide()
@@ -308,13 +311,13 @@ function W.ShowResult(sm)
   end
   if #sm.zones > #ui.path then
     local r = ui.path[#ui.path]
-    r.name:SetText(string.format("+%d more zones", #sm.zones - #ui.path + 1))
+    r.name:SetText(string.format(Tr("+%d more zones"), #sm.zones - #ui.path + 1))
     r.lv:SetText("")
   end
   ui.first:SetText(#sm.firstStops > 0 and table.concat(sm.firstStops, "   \226\128\186   ") or "-")
-  ui.sum:SetText(string.format("Dungeons %s  \194\183  Expand zones %s  \194\183  Elite %s  \194\183  Arrow %s  \194\183  Box %s",
+  ui.sum:SetText(string.format(Tr("Dungeons %s  \194\183  Expand zones %s  \194\183  Elite %s  \194\183  Arrow %s  \194\183  Box %s"),
     yn(choice.dungeons), yn(choice.autoZones), yn(choice.allowElite), yn(choice.arrow), yn(choice.shown)))
-  ui.sum2:SetText("Estimates from the quest database: real times depend on how you play. Press Finish to start; /sp wizard runs this setup again.")
+  ui.sum2:SetText(Tr("Estimates from the quest database: real times depend on how you play. Press Finish to start; /sp wizard runs this setup again."))
 end
 
 local function refreshSummary()
@@ -324,13 +327,13 @@ local function refreshSummary()
   local level = UnitLevel("player") or 1
   if level >= (OFA.MAX_LEVEL or 60) then
     ui.sim = nil
-    ui.loadTitle:SetText("You are at max level")
-    ui.loadInfo:SetText("SousouPath is for leveling: nothing to plan on this character.")
+    ui.loadTitle:SetText(Tr("You are at max level"))
+    ui.loadInfo:SetText(Tr("SousouPath is for leveling: nothing to plan on this character."))
     ui.spin:Hide(); ui.spinDot:Hide()
     return
   end
   ui.spin:Show(); ui.spinDot:Show()
-  ui.loadTitle:SetText("Building your route...")
+  ui.loadTitle:SetText(Tr("Building your route..."))
   local ctx = OFA.BuildContext()
   ctx.zones = U.copy(choice.zones)
   ctx.dungeons = choice.dungeons
@@ -382,14 +385,14 @@ function W.Go(n)
   for i, p in ipairs(panels) do
     if i == step then p:Show() else p:Hide() end
   end
-  ui.title:SetText(string.format("STEP %d OF %d  -  %s", step, NSTEPS, STEP_NAMES[step]:upper()))
+  ui.title:SetText(string.format(Tr("STEP %d OF %d  -  %s"), step, NSTEPS, Tr(STEP_NAMES[step]):upper()))
   ui.num:SetText(tostring(step))
   for i, seg in ipairs(ui.segs) do
     if i <= step then seg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1) else seg:SetColorTexture(1, 1, 1, 0.12) end
   end
   if step == 1 then ui.back:Hide() else ui.back:Show() end
-  ui.next.label:SetText(step == NSTEPS and "Finish" or "Next")
-  if step == 1 then refreshWelcome(); W.RefreshFlights()
+  ui.next.label:SetText(step == NSTEPS and Tr("Finish") or Tr("Next"))
+  if step == 1 then refreshWelcome(); W.RefreshFlights(); if ui.lang then ui.lang.refresh() end
   elseif step == 2 then
     if not ui.bannersReady then
       ui.bannersReady = true
@@ -453,7 +456,7 @@ local function build()
   if STANDARD_TEXT_FONT then sub:SetFont(STANDARD_TEXT_FONT, 9, "") end
   sub:SetPoint("TOPLEFT", 84, -43)
   sub:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-  sub:SetText("INITIAL SETUP")
+  sub:SetText(Tr("INITIAL SETUP"))
 
   ui.title = K.text(frame, 11, 30, -88, PW, "LEFT", GOLD)
   ui.segs = {}
@@ -472,9 +475,9 @@ local function build()
   buildOptions(panels[3])
   buildSummary(panels[4])
 
-  ui.back = K.button(frame, "Back", 100, 26, function() W.Go(step - 1) end)
+  ui.back = K.button(frame, Tr("Back"), 100, 26, function() W.Go(step - 1) end)
   ui.back:SetPoint("BOTTOMLEFT", 30, 16)
-  ui.next = K.button(frame, "Next", 100, 26, function()
+  ui.next = K.button(frame, Tr("Next"), 100, 26, function()
     if step >= NSTEPS then apply() else W.Go(step + 1) end
   end)
   ui.next:SetPoint("BOTTOMRIGHT", -30, 16)
@@ -483,7 +486,7 @@ local function build()
   skip:SetPoint("BOTTOM", 0, 22)
   local sfs = skip:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   sfs:SetAllPoints()
-  sfs:SetText("Skip and use the default settings")
+  sfs:SetText(Tr("Skip and use the default settings"))
   skip:SetScript("OnEnter", function() sfs:SetTextColor(1, 1, 1) end)
   skip:SetScript("OnLeave", function() sfs:SetTextColor(0.5, 0.5, 0.5) end)
   skip:SetScript("OnClick", function() frame:Hide() end)       -- OnHide marks the wizard as done

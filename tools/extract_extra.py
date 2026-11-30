@@ -80,6 +80,10 @@ def main():
     for qid, (mn, mx) in sorted(rep.items()):
         if qid in records:
             rec, home = records[qid]
+            # level 60 reputation quests are endgame (Argent Dawn Naxxramas crafting, Cenarion Circle / Brood of
+            # Nozdormu for Ahn'Qiraj, quartermasters): not leveling, and their NPCs may not be in the world yet
+            if (rec.get("lvl") or 0) >= 60:
+                continue
             if isinstance(mn, list) and len(mn) >= 2:
                 rec["minRep"] = [mn[0], mn[1]]
             if isinstance(mx, list) and len(mx) >= 2:

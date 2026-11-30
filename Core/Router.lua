@@ -15,6 +15,7 @@ local HERE_YD = 60                     -- quests offered right where you stand: 
 -- of it (a far bundle then comes back to this area later, which is the classic back-and-forth)
 local LOCAL_YD, LOCAL_KEEP = 450, 0.75
 R.LOCAL_KEEP = LOCAL_KEEP
+R.SOLO_ELITE = 4                       -- levels above an elite to beat it alone (elite quests without a group)
 -- XP from mobs killed while doing objectives, as a share of quest XP.
 -- Only used to simulate levels (when you will level up within the plan). TO TUNE.
 R.MOB_XP_FACTOR = 0.8
@@ -94,8 +95,8 @@ local MOONGLADE, druidHome = 493, nil
 local TP_CAST = 20                     -- seconds: cast (10 s) + loading screen
 local MOONGLADE_OUT = 240              -- seconds: Nighthaven -> the druid's capital (flight)
 local MAGE_TP = {
-  A = { { 1519, 20, "Stormwind" }, { 1537, 20, "Ironforge" }, { 1657, 30, "Darnassus" } },
-  H = { { 1637, 20, "Orgrimmar" }, { 1497, 20, "Undercity" }, { 1638, 30, "Thunder Bluff" } },
+  A = { { 1519, 20, "Stormwind", 3561 }, { 1537, 20, "Ironforge", 3562 }, { 1657, 30, "Darnassus", 3565 } },
+  H = { { 1637, 20, "Orgrimmar", 3567 }, { 1497, 20, "Undercity", 3563 }, { 1638, 30, "Thunder Bluff", 3566 } },
 }
 local mageTP = nil
 -- flight points: you can only FLY to zones you have already been to (their flight master is known). Toward a new
@@ -155,12 +156,18 @@ function R.TeleportFor(ctx, az, bz)
   druidHome = (ctx.classBit == 2 ^ 10) and ((ctx.faction == "H") and 1638 or 1657) or nil
   mageTP = (ctx.classBit == 2 ^ 7) and MAGE_TP[ctx.faction or "A"] or nil
   R.SetLevel(ctx.level or 1)
-  local t, name = R.Teleport(az, bz)
+  local t, which = R.Teleport(az, bz)
   druidHome, mageTP, curLevel, speedMul = sd, sm, sl, ss
+  -- the spell's name (in the client's language when the game knows it)
+  local name
+  local spell = OFA.Names and OFA.Names.Spell or function(_, en) return en end
+  if which == "moonglade" then name = spell(18960, "Teleport: Moonglade")
+  elseif type(which) == "table" then name = spell(which[4], "Teleport: " .. which[3]) end
   return t, name
 end
 
--- the best class teleport from zone az to zone bz at the current level: seconds, spell name (nil if none helps)
+-- the best class teleport from zone az to zone bz at the current level: seconds and which teleport ("moonglade" or
+-- the capital's entry; nil if none helps or you are already in Moonglade). In the planner's hot path: no strings.
 function R.Teleport(az, bz)
   local best, name
   if druidHome and curLevel >= 10 and az ~= bz then
@@ -170,14 +177,14 @@ function R.Teleport(az, bz)
       local from = (az == MOONGLADE) and 0 or TP_CAST
       t = from + MOONGLADE_OUT + (bz == druidHome and 0 or zoneJump(druidHome, bz) / speedMul)
     end
-    best, name = t, "Teleport: Moonglade"
+    best, name = t, "moonglade"
     if az == MOONGLADE then name = nil end      -- already there: just the flight home
   end
   if mageTP and az ~= bz then
     for _, c in ipairs(mageTP) do
       if curLevel >= c[2] and az ~= c[1] then
         local t = TP_CAST + (bz == c[1] and 0 or zoneJump(c[1], bz) / speedMul)
-        if not best or t < best then best, name = t, "Teleport: " .. c[3] end
+        if not best or t < best then best, name = t, c end
       end
     end
   end
@@ -220,6 +227,13 @@ function R.Prepare()
     if drop then
       q.s = { n = drop.n, z = drop.z, x = drop.x, y = drop.y, item = q.s.item, drop = drop.item, dk = drop.k }
       if drop.elite then q.elite = true end         -- the item comes from an elite: a group, like elite quests
+    end
+    -- elites to beat (Data/Elite.lua: an elite objective, or spots guarded by elites like the Plaguewood buildings)
+    q.eliteLvl = (OFA.Data.eliteLvl and OFA.Data.eliteLvl[id]) or (q.elite and q.lvl) or nil
+    -- objectives with an internal placeholder name ("<TXT>... Quest Doodad"): world PvP and event quests (tower
+    -- captures in Eastern Plaguelands, Silithus dust), not something a leveling route can plan
+    for _, o in ipairs(q.o or {}) do
+      if type(o.name) == "string" and (o.name:find("Doodad", 1, true) or o.name:find("<TXT>", 1, true)) then q.event = true end
     end
     q.P = (q.s and q.s.x) and q.s or nil
     q.F = (q.f and q.f.x) and q.f or nil
@@ -321,6 +335,7 @@ function R.eligible(q, ctx, sim, opts)
   if sim.completed[q.id] or sim.active[q.id] or ctx.ignored[q.id] then return false end
   if not q.P then return false end
   if q.s and q.s.item and not q.s.drop then return false end    -- started by an item: only with a known source
+  if q.event then return false end                               -- world PvP / event quest (Prepare)
   if (q.min or 1) > lvl then return false end
   if q.maxl and lvl > q.maxl then return false end
   local ql = q.lvl
@@ -343,7 +358,8 @@ function R.eligible(q, ctx, sim, opts)
   end
   if q.classes and not U.hasBit(q.classes, ctx.classBit) then return false end
   if q.races and not U.hasBit(q.races, ctx.raceBit) then return false end
-  if q.elite and not ctx.allowElite and not opts.ignoreElite then return false end
+  -- elites: with "group elite quests" on, always; otherwise only once you outlevel them enough to do it alone
+  if q.eliteLvl and not ctx.allowElite and not opts.ignoreElite and lvl < q.eliteLvl + R.SOLO_ELITE then return false end
   if q.parent and not sim.active[q.parent] then return false end
   if q.next and (sim.completed[q.next] or sim.active[q.next]) then return false end
   if q.excl then
@@ -387,8 +403,30 @@ function R.eligible(q, ctx, sim, opts)
     -- "city" quests (Stormwind, Ironforge): only class, chain, or if you are there
     local hubOk = Z and Z.hub and (q.classes or (ctx.pos and ctx.pos.z == q.P.z))
     if not (selected or chained or dungeonOk or classOk or hubOk) then return false end
+    -- objectives and turn-in in your zones too (not a trip to a zone you did not choose, e.g. Winterspring > Felwood)
+    if not (dungeonOk or classOk) and not R.ZonesOk(q, ctx) then return false end
   end
   return true
+end
+
+-- the quest's objectives and turn-in are in your zones (or a capital); state "ready" checks only the turn-in
+local function zoneIn(z, ctx)
+  local Z = OFA.Zones[z]
+  return ctx.zones[z] or (Z and Z.hub) or false
+end
+function R.ZonesOk(q, ctx, ready)
+  if not ready and q.oz and not q.inst and not zoneIn(q.oz, ctx) then return false end
+  if q.F and not zoneIn(q.F.z, ctx) then return false end
+  return true
+end
+
+-- a quest already in your log: followed by the route only if it fits your choices (zones, elites); otherwise it
+-- is shown as "not on your route" (a class or dungeon quest always fits)
+function R.ActiveOk(q, ctx, lvl, ready)
+  if q.event then return false end
+  if q.inst or (q.chain and ctx.dungeons ~= false) or q.classes then return true end
+  if not ready and q.eliteLvl and not ctx.allowElite and lvl < q.eliteLvl + R.SOLO_ELITE then return false end
+  return R.ZonesOk(q, ctx, ready)
 end
 
 -- breadcrumb: a quest with nothing to do but walk to an NPC far away (e.g. "Rest and Relaxation", Northshire -> Goldshire)
@@ -410,7 +448,9 @@ local function collect(ctx, sim)
     if not (ctx.ignored[q.id] or sim.dropped[q.id]) then
       local a = sim.active[q.id]
       if a then
-        out[#out + 1] = { q = q, state = a.complete and "ready" or "active" }
+        if R.ActiveOk(q, ctx, sim.lvl, a.complete) then
+          out[#out + 1] = { q = q, state = a.complete and "ready" or "active" }
+        end
       elseif R.eligible(q, ctx, sim) then
         out[#out + 1] = { q = q, state = "avail" }
       elseif overExtra and R.eligible(q, ctx, sim, overExtra) then

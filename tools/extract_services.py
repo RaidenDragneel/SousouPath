@@ -56,7 +56,7 @@ def spawns(b, prefix, i, field):
     for z, pts in sp.items():
         for p in pts or []:
             if isinstance(p, list) and len(p) >= 2 and p[0] is not None and p[0] >= 0:
-                x, y = fwd(z, p[0], p[1])
+                x, y = p[0], p[1]          # already Forever coordinates (no Era conversion)
                 out.append((z, round(x, 2), round(y, 2)))
     return out
 

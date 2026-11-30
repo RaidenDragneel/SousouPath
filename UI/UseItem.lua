@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 -- Quest item button next to the box: when the step you are on needs an item to be USED (a net, a swatter, a
 -- totem...), click it here instead of opening your bags.
 -- WoW rules: a button that uses items is a protected (secure) frame. It cannot be shown, hidden, moved or changed
@@ -85,14 +86,14 @@ local function create()
   btn.edge:SetColorTexture(0.85, 0.68, 0.25, 1)
   btn.count = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
   btn.count:SetPoint("BOTTOMRIGHT", -2, 2)
-  local ok, cd = pcall(CreateFrame, "Cooldown", nil, btn, "CooldownFrameTemplate")
+  local ok, cd = pcall(CreateFrame, Tr("Cooldown"), nil, btn, "CooldownFrameTemplate")
   if ok and cd then cd:SetAllPoints(btn.icon); btn.cd = cd end
   btn:SetScript("OnEnter", function(self)
     if not current then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     if GameTooltip.SetItemByID then GameTooltip:SetItemByID(current.item) end
     local q = OFA.Data.quests[current.q]
-    if q then GameTooltip:AddLine("For: " .. q.name, 0.85, 0.68, 0.25) end
+    if q then GameTooltip:AddLine(Tr("For: ") .. q.name, 0.85, 0.68, 0.25) end
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)

@@ -6,6 +6,9 @@ from lupa.lua51 import LuaRuntime
 root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.execute(open(os.path.join(root, "tests", "wow_stub.lua"), encoding="utf-8").read())
+_toc_meta = {m.group(1): m.group(2).strip() for m in (re.match(r"## (\w+): (.*)", l) for l in open(os.path.join(root, "SousouPath.toc"), encoding="utf-8")) if m}
+lua.globals().TOC_META = lua.table_from(_toc_meta)
+lua.execute("GetAddOnMetadata = function(addon, key) return TOC_META[key] end")
 g = lua.globals()
 lua.execute("OFA_NS = {}")
 # globals the addon may create (saved variables, its namespace, frames by name, slash command): anything else is a leak
@@ -70,6 +73,8 @@ for _, f in ipairs(frames) do
 end
 for _, f in ipairs(frames) do if f.scripts.OnClick then f.scripts.OnClick(f) end end
 SousouPath.Window.Refresh()
+-- clicking everything also changed the language of the texts (language picker): back to English for the tests
+SousouPathDB.lang = nil; SousouPath.ApplyLanguage()
 """)
 run("slash window", "SlashCmdList.SOUSOUPATH(''); SlashCmdList.SOUSOUPATH(''); SlashCmdList.SOUSOUPATH('config')")
 run("wizard", """
@@ -161,6 +166,7 @@ SlashCmdList.SOUSOUPATH('menu')
 assert(STATE_OPENED == 42, 'OpenToCategory not called')
 STATE_CAT.scripts.OnShow(STATE_CAT)
 for _, f in ipairs(frames) do if f.scripts.OnClick then f.scripts.OnClick(f) end end
+SousouPathDB.lang = nil; SousouPath.ApplyLanguage()      -- the language picker was clicked too
 """)
 run("menu legacy", """
 Settings = nil
@@ -321,7 +327,7 @@ SousouPath.Window.Toggle('options')
 local before = SousouPathDB.allowElite and true or false
 local sw
 for _, f in ipairs(frames) do
-  if f.sw and f.label and f.label.text == 'Include elite quests' and f.shown ~= false then sw = f; break end
+  if f.sw and f.label and f.label.text == 'Group elite quests' and f.shown ~= false then sw = f; break end
 end
 assert(sw, 'option row with switch not found')
 sw.scripts.OnClick(sw)
@@ -724,7 +730,7 @@ GetBindLocation = function() return bindLoc end
 SousouPathDB.wizardDone = true
 local q = OFA.Data.quests[7]
 local inn = { z = 12, x = 43.77, y = 65.80 }
-SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 1, toLevel = 3, hours = 1, added = {}, steps = {
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 1, toLevel = 3, hours = 1, added = {}, steps = {
   { 'pickup', 7, q.P.z, q.P.x, q.P.y, 1, 1, 10 },
   { 'bind', nil, inn.z, inn.x, inn.y, 2, 1, 60, nil, 'Innkeeper Farley' },
   { 'objective', 7, (q.O or q.P).z, (q.O or q.P).x, (q.O or q.P).y, 2, 1, 600 },
@@ -774,7 +780,7 @@ STATE.log = {{questID = 7, title = 'K', isHeader = false, done = false}}
 STATE.objectives = {}
 SousouPathDB.wizardDone = true
 local q = OFA.Data.quests[7]
-SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 1, toLevel = 3, hours = 1, added = {}, steps = {
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 1, toLevel = 3, hours = 1, added = {}, steps = {
   { 'pickup', 7, q.P.z, q.P.x, q.P.y, 3, 1, 10 },
   { 'abandon', 7, 12, 48, 42, 3, 2, 20 },
   { 'pickup', 33, q.P.z, q.P.x, q.P.y, 3, 3, 40 },
@@ -866,7 +872,7 @@ STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
 SousouPathDB.wizardDone = true
 SousouPathCharDB.flights = nil
 local q = OFA.Data.quests[7]
-SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 12, toLevel = 13, hours = 1, added = {}, known = {}, steps = {
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 12, toLevel = 13, hours = 1, added = {}, known = {}, steps = {
   { 'flight', nil, 40, 56.55, 52.64, 12, 1, 30, nil, 'Thor' },
   { 'pickup', 7, q.P.z, q.P.x, q.P.y, 12, 2, 100 },
 } }
@@ -883,6 +889,37 @@ FIRE('TAXIMAP_OPENED'); OFA.Recompute()
 assert(OFA.plan.steps[1].kind == 'pickup', 'flight point unlocked: next step')
 C_Map.GetMapInfoAtPosition = oldAt; GetTaxiMapID = nil; C_TaxiMap = nil
 SousouPathCharDB.flights = nil; SousouPathCharDB.flightsRead = nil; SousouPathCharDB.route = nil; OFA.flightsNew = nil
+STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+""")
+
+run("service stops: class trainer and merchant in the box, done when you talk to them", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 12; STATE.mapID = 1436; STATE.x = 0.56; STATE.y = 0.52
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+SousouPathCharDB.flights = { [40] = true }; SousouPathCharDB.trainedAt = nil
+local q = OFA.Data.quests[7]
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 12, toLevel = 13, hours = 1, added = {}, known = {}, steps = {
+  { 'train', nil, 40, 56.0, 52.0, 12, 1, 30, nil, 'Trainer Bob' },
+  { 'vendor', nil, 40, 56.2, 52.2, 12, 1, 60, nil, 'Merchant Ann' },
+  { 'pickup', 7, q.P.z, q.P.x, q.P.y, 12, 2, 100 },
+} }
+Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'train', 'next step: the class trainer')
+local t = OFA.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t:find('Train your new spells') and t:find('Trainer Bob') and t:find('Merchant Ann'), 'box: service stops: ' .. t)
+-- a profession trainer does not count
+IsTradeskillTrainer = function() return true end
+FIRE('TRAINER_SHOW'); OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'train' and SousouPathCharDB.trainedAt == nil, 'profession trainer: still to do')
+IsTradeskillTrainer = function() return false end
+FIRE('TRAINER_SHOW'); OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'vendor' and SousouPathCharDB.trainedAt == 12, 'trained: next the merchant')
+FIRE('MERCHANT_SHOW'); OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'pickup', 'merchant done: next the quest')
+IsTradeskillTrainer = nil
+SousouPathCharDB.flights = nil; SousouPathCharDB.route = nil; SousouPathCharDB.trainedAt = nil
 STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
 """)
 
@@ -1092,7 +1129,7 @@ assert(q and q.P and q.s.drop == "Croaky's Head" and q.s.n == 'Croaky', [[Croaky
 STATE.level = 11; STATE.mapID = 1429; STATE.x = q.P.x / 100; STATE.y = q.P.y / 100
 STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
 SousouPathDB.wizardDone = true
-SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 11, toLevel = 12, hours = 1, added = {}, known = {}, steps = {
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 11, toLevel = 12, hours = 1, added = {}, known = {}, steps = {
   { 'pickup', 91740, q.P.z, q.P.x, q.P.y, 11, 1, 30 },
   { 'turnin', 91740, q.F.z, q.F.x, q.F.y, 11, 2, 300, 880 },
 } }
@@ -1127,15 +1164,147 @@ end
 -- like the route builder: a record carries the level at its start; the turn-in that levels up, then level 60
 steps[#steps + 1] = { 'turnin', qs[1].id, qs[1].F.z, qs[1].F.x, qs[1].F.y, 59, 99, 21600, 5000 }
 steps[#steps + 1] = { 'flight', nil, qs[1].F.z, qs[1].F.x, qs[1].F.y, 60, 100, 21700, nil, 'FM end' }
-SousouPathCharDB.route = { v = 1, sig = Rt.Signature(), level = 59, toLevel = 60, hours = 6, added = {}, known = {}, steps = steps }
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 59, toLevel = 60, hours = 6, added = {}, known = {}, steps = steps }
 Rt.building = nil; Rt.rebuiltAt = nil; OFA.Guide.snap = nil
 OFA.Recompute()
 local t = SousouPathFrame.info.text or ''
 assert(t:find('6h 00m to lvl 60') or t:find('5h 5') , 'box: the route time to 60 (6 h), not a guess from the first steps: ' .. t)
 assert(math.abs((OFA.plan.routeLeft or 0) - 21700) <= 400, 'window: the same 6 h to the end of the route')
+-- your pace on the route is measured (20 minutes for 10 minutes of route: twice as slow): box and window give
+-- the same time, twice the route's
+local now = GetTime()
+OFA.Guide.routeRef = OFA.plan.routeRef
+OFA.Guide.routeSamples = { { now - 1200, OFA.plan.routeClock - 600 }, { now, OFA.plan.routeClock } }
+local secs, rate, est = OFA.Guide.TimeToLevel(OFA.plan, OFA.ctx, 60, now)
+assert(not est and math.abs(secs - 2 * OFA.plan.levelAt[60]) < 2, 'route time x your pace: ' .. tostring(secs))
+-- XP in bursts does not change it: only the route's progress
+OFA.Guide.xpSamples, OFA.Guide.xpGained = { { now - 600, 0 } }, 0
+OFA.Guide.AddXP(now, 50000)
+assert(math.abs(OFA.Guide.TimeToLevel(OFA.plan, OFA.ctx, 60, now) - secs) < 2, 'an XP burst does not swing the time')
+OFA.Recompute()
+t = SousouPathFrame.info.text or ''
+local hm = string.format('%dh %02dm', math.floor(secs / 3600), math.floor(secs / 60) % 60)
+assert(t:find(hm, 1, true), 'box: ' .. hm .. ': ' .. t)
+OFA.Window.Toggle('route')
+local w = OFA.Window.SumText and OFA.Window.SumText() or ''
+OFA.Window.Toggle()
+assert(w:find(hm, 1, true), 'window: the same time as the box: ' .. w .. ' / ' .. hm)
+-- 20 minutes on one long step that the route gives 25 minutes: no step done, but no slowdown either
+OFA.Guide.routeSamples = { { now - 1200, OFA.plan.routeClock } }
+OFA.Guide.curStep = 1500
+local s2 = OFA.Guide.TimeToLevel(OFA.plan, OFA.ctx, 60, now)
+assert(math.abs(s2 - OFA.plan.levelAt[60]) < 2, 'a long step within its time: the route time as is: ' .. tostring(s2))
+-- ... the same step after 30 minutes when the route gives it 15: slower (x2), not stuck at the maximum
+OFA.Guide.routeSamples = { { now - 1800, OFA.plan.routeClock } }
+OFA.Guide.curStep = 900
+local s3 = OFA.Guide.TimeToLevel(OFA.plan, OFA.ctx, 60, now)
+assert(math.abs(s3 - 2 * OFA.plan.levelAt[60]) < 2, 'a step taking twice its time: x2: ' .. tostring(s3))
+OFA.Guide.xpSamples, OFA.Guide.xpGained, OFA.Guide.routeSamples = {}, 0, {}
 SousouPathCharDB.route = nil; STATE.level = 3; STATE.xp = 100; STATE.xpMax = 2800; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
 STATE.completed = {[783] = true, [7] = true}
 FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("time to level from the XP you really need, not the level the route expected", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 59; STATE.xp = 174000; STATE.xpMax = 209800; STATE.mapID = 1423; STATE.x = 0.5; STATE.y = 0.5
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+OFA.Guide.xpSamples, OFA.Guide.xpGained, OFA.Guide.routeSamples = {}, 0, {}
+local qs = {}
+for id, q in pairs(OFA.Data.quests) do if q.F and q.lvl and q.lvl >= 55 and #qs < 8 then qs[#qs + 1] = q end end
+-- the route thought you would be 60 after the first turn-in; you still need 35.8k XP: 10k per turn-in (18k with mobs)
+local steps = {}
+for i, q in ipairs(qs) do steps[#steps + 1] = { 'turnin', q.id, q.F.z, q.F.x, q.F.y, i == 1 and 59 or 60, i, i * 600, 10000 } end
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 59, toLevel = 60, hours = 1, added = {}, known = {}, steps = steps }
+for _, q in ipairs(qs) do STATE.log[#STATE.log + 1] = { id = q.id, complete = true } end
+Rt.building = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+local secs = OFA.Guide.TimeToLevel(OFA.plan, OFA.ctx, 60, GetTime())
+assert(secs and math.abs(secs - 1200) < 2, 'two turn-ins needed, not one: ' .. tostring(secs))
+SousouPathCharDB.route = nil; STATE.log = {}; STATE.level = 3; STATE.xp = 100; STATE.xpMax = 2800; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("is the quest really offered: giver not there, giver without the quest, quests unlocked: popups", """
+local OFA, Rt, A = SousouPath, SousouPath.Route, SousouPath.Availability
+local shown = {}
+StaticPopupDialogs = {}
+StaticPopup_Show = function(k) shown[#shown + 1] = k; local d = StaticPopupDialogs[k]; if d and d.OnAccept then d.OnAccept() end end
+STATE.level = 56; STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true; SousouPathDB.ignored = {}
+local q = OFA.Data.quests[84318]
+STATE.mapID = 1423; STATE.x = q.P.x / 100; STATE.y = q.P.y / 100
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 56, toLevel = 57, hours = 1, added = {}, known = {}, steps = {
+  { 'pickup', 84318, q.P.z, q.P.x, q.P.y, 56, 1, 30 },
+  { 'turnin', 84318, q.F.z, q.F.x, q.F.y, 56, 2, 600, 5000 },
+} }
+Rt.building = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'pickup' and OFA.plan.steps[1].q == 84318, 'the step: pick up Oi!')
+assert(OFA.NpcIds and OFA.NpcIds['Orthas'], 'Orthas is a known NPC')
+-- at the spot, nobody called Orthas around: after a few seconds, the popup; Skip leaves the quest out
+A.Tick(1000); A.Tick(1005)
+assert(#shown == 0, 'not before the wait')
+A.Tick(1013)
+assert(#shown == 1 and SousouPathDB.ignored[84318], 'giver not there: popup, skipped')
+-- asked once per quest
+A.Tick(1030); assert(#shown == 1, 'one popup per quest')
+-- a giver who is there but does not offer the quest
+SousouPathDB.ignored = {}; OFA.Recompute()
+local q2 = OFA.Data.quests[7]
+SousouPathCharDB.route.steps = { { 'pickup', 7, q2.P.z, q2.P.x, q2.P.y, 56, 1, 30 } }
+STATE.mapID = 1429
+OFA.Recompute()
+local oldName = UnitName
+UnitName = function(u) if u == 'npc' then return q2.s.n end return oldName(u) end
+C_GossipInfo = { GetAvailableQuests = function() return { { questID = 12345, title = 'Something else' } } end }
+A.OnTalk('GOSSIP_SHOW')
+assert(#shown == 2 and SousouPathDB.ignored[7], 'giver without the quest: popup, skipped')
+C_GossipInfo = { GetAvailableQuests = function() return { { questID = 7, title = q2.name } } end }
+SousouPathDB.ignored = {}; OFA.Recompute()
+A.OnTalk('GOSSIP_SHOW')
+assert(#shown == 2, 'quest offered: no popup')
+UnitName = oldName; C_GossipInfo = nil
+-- a quest turned in outside the route that unlocks quests in your zones: recalculate?
+local nUnlock = A.Unlocked(function(x) return x.pre ~= nil end)
+assert(type(nUnlock) == 'number', 'unlocked count')
+StaticPopupDialogs = nil; StaticPopup_Show = nil
+SousouPathDB.ignored = {}; SousouPathCharDB.route = nil; STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
+FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("quest log full with quests outside the route: the route plans again", """
+local OFA, Rt = SousouPath, SousouPath.Route
+local q = OFA.Data.quests[7]
+local ctx = setmetatable({ level = 12, completed = {}, active = {}, ignored = {}, logMax = 20, logUsed = 20 }, { __index = OFA.BuildContext() })
+local route = { v = 2, sig = Rt.Signature(), level = 12, toLevel = 13, steps = { { 'pickup', 7, q.P.z, q.P.x, q.P.y, 12, 1, 30 } } }
+local why = Rt.NeedsRebuild(ctx, route)
+assert(why and why:find('full'), 'full log and a pickup next: rebuild (' .. tostring(why) .. ')')
+ctx.logUsed = 19
+local w2 = Rt.NeedsRebuild(ctx, route)
+assert(not (w2 and w2:find('full')), 'one slot free: not for the log (' .. tostring(w2) .. ')')
+""")
+
+run("newer version from another player: one line in the chat, remembered; older: we tell them ours", """
+local OFA, V = SousouPath, SousouPath.Version
+assert(OFA.VERSION and OFA.VERSION ~= '0', 'version read from the .toc: ' .. tostring(OFA.VERSION))
+assert(V.Newer('1.0.13', '1.0.12') and V.Newer('1.1', '1.0.99') and not V.Newer('1.0.9', '1.0.12') and not V.Newer('1.0.12', '1.0.12'), 'version compare')
+local sent = {}
+C_ChatInfo = { SendAddonMessage = function(p, t, c, who) sent[#sent + 1] = { p, t, c, who } end, RegisterAddonMessagePrefix = function() end }
+PRINTED()
+V.OnMessage('SousouPath', 'V:9.9.9', 'GUILD', 'Someone')
+V.OnMessage('SousouPath', 'V:9.9.9', 'GUILD', 'Other')
+local p = PRINTED()
+local n = 0
+for _, l in ipairs(p) do if l:find('9.9.9', 1, true) and l:find(OFA.VERSION, 1, true) then n = n + 1 end end
+assert(n == 1, 'one notice per session: ' .. table.concat(p, ' / '))
+assert(SousouPathDB.newest == '9.9.9', 'remembered for the next logins')
+V.OnMessage('SousouPath', 'V:0.0.1', 'GUILD', 'Oldie')
+V.OnMessage('SousouPath', 'V:0.0.1', 'GUILD', 'Oldie')
+assert(#sent == 1 and sent[1][3] == 'WHISPER' and sent[1][4] == 'Oldie' and sent[1][2] == 'V:' .. OFA.VERSION, 'older version: we whisper ours once')
+V.OnMessage('Other', 'V:9.9.9', 'GUILD', 'X'); V.OnMessage('SousouPath', 'hello', 'GUILD', 'X')
+SousouPathDB.newest = nil; C_ChatInfo = nil
 """)
 
 run("nameplate names hidden by the game (secret values): no marker on them, no errors", """
@@ -1155,6 +1324,66 @@ FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate1')
 FIRE('NAME_PLATE_UNIT_ADDED', 'nameplate2')
 assert(not (plates.nameplate1 and plates.nameplate1.sousouMark and plates.nameplate1.sousouMark:IsShown()), 'no mark')
 UnitName = oldName; issecretvalue = nil; C_NamePlate = nil; GetCVar, SetCVar = oldG, oldS
+""")
+
+run("texts in every language: wizard, window, box, options, commands without errors", """
+local OFA = SousouPath
+local expect = { itIT = 'Parla con', deDE = 'Sprich mit', frFR = 'Parlez', esES = 'Habla con' }
+for _, code in ipairs({ 'itIT', 'deDE', 'frFR', 'esES' }) do
+  SousouPathDB.lang = code; OFA.ApplyLanguage()
+  STATE.level = 3; STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42; STATE.completed = {[783] = true}; STATE.log = {}
+  SousouPathCharDB.route = nil; OFA.Route.building = nil; OFA.Guide.snap = nil
+  OFA.Recompute(); OFA.Route.Finish(); OFA.Recompute(); OFA.UI.Refresh()
+  local t = OFA.UI.VisibleText()
+  assert(t:find(expect[code]), code .. ': box in the language: ' .. t)
+  local W = OFA.Wizard
+  W.Open(); for i = 1, 4 do W.Go(i) end
+  if SousouPathWizard then SousouPathWizard:Hide() end
+  for _, tab in ipairs({ 'route', 'completed', 'zones', 'dungeons', 'options' }) do
+    OFA.Window.Toggle(tab); if not SousouPathWindow.shown then OFA.Window.Toggle(tab) end
+    OFA.Window.SelectTab(tab); OFA.Window.Refresh()
+  end
+  for _, cmd in ipairs({ 'help', 'elite', 'elite', 'dungeons', 'dungeons', 'zone', 'zones', 'style', 'pins', 'marks', 'marks', 'lang', 'skip', 'unskip', 'replan', 'where', 'debug', 'dungeon' }) do
+    SlashCmdList.SOUSOUPATH(cmd)
+  end
+  OFA.Route.Finish(); OFA.Recompute()
+end
+-- the picker: a language chosen in the options (apply -> reload)
+SousouPathDB.lang = nil; OFA.ApplyLanguage()
+local reloaded = false
+ReloadUI = function() reloaded = true end
+local p = OFA.UIKit.langPicker(UIParent, 180)
+p.cycle.scripts.OnClick(p.cycle)
+p.apply.scripts.OnClick(p.apply)
+assert(reloaded and SousouPathDB.lang == 'enUS', 'apply: language saved and interface reloaded (' .. tostring(SousouPathDB.lang) .. ')')
+SousouPathDB.lang = nil; OFA.ApplyLanguage(); ReloadUI = nil
+-- /sp lang
+SlashCmdList.SOUSOUPATH('lang it'); assert(SousouPathDB.lang == 'itIT', '/sp lang it')
+SlashCmdList.SOUSOUPATH('lang auto'); SousouPathDB.lang = nil; OFA.ApplyLanguage()
+STATE.completed = {[783] = true, [7] = true}; FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("names of the game in the client's language (German client)", """
+local OFA = SousouPath
+local oldLocale = GetLocale
+GetLocale = function() return 'deDE' end
+local q = OFA.Data.quests[7]
+local oldQL = C_QuestLog.GetTitleForQuestID
+C_QuestLog.GetTitleForQuestID = function(id) if id == 7 then return 'Säuberung des Koboldlagers' end end
+C_TooltipInfo = { GetHyperlink = function(link) if link:find('-197-') then return { lines = { { leftText = 'Marschall McBride' } } } end end }
+local oldMap = C_Map.GetMapInfo
+C_Map.GetMapInfo = function(ui) if ui == 1429 then return { mapID = 1429, name = 'Wald von Elwynn', parentMapID = 1415 } end return { mapID = ui, parentMapID = 0 } end
+OFA.NpcIds['Marshal McBride'] = 197
+OFA.Names.Start(); OFA.Names.RunAll()
+assert(q.name == 'Säuberung des Koboldlagers' and q.nameEN == 'Kobold Camp Cleanup', 'quest title from the client')
+assert(q.s.n == 'Marschall McBride', 'NPC name from the client: ' .. tostring(q.s.n))
+assert(OFA.Zones[12].name == 'Wald von Elwynn', 'zone name from the client')
+assert(SousouPathDB.l10n.q[7] == 'Säuberung des Koboldlagers', 'names saved for the next session')
+-- the texts can stay in another language (Italian UI on a German client)
+SousouPathDB.lang = 'itIT'; OFA.ApplyLanguage()
+assert(OFA.T('Talk to ') == 'Parla con ', 'texts in the chosen language, names from the client')
+SousouPathDB.lang = nil; OFA.ApplyLanguage()
+GetLocale = oldLocale; C_QuestLog.GetTitleForQuestID = oldQL; C_TooltipInfo = nil; C_Map.GetMapInfo = oldMap
 """)
 
 run("drag", "for _, f in ipairs(frames) do if f.scripts.OnDragStart then f.scripts.OnDragStart(f); f.scripts.OnDragStop(f) end end; assert(SousouPathDB.arrowPos or SousouPathDB.pos, 'posizione non salvata')")

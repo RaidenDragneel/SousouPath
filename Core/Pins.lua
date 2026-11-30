@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local R = OFA.Router
 local S = OFA.Scorer
 local P = {}
@@ -110,7 +111,7 @@ function P.Compute(ctx, plan)
             local d = OFA.DungeonById[q.inst]
             if d then
               add("obj", d.entrance.z, d.entrance.x, d.entrance.y, nil,
-                { kind = "objective", q = q, what = "Entrance: " .. d.name })
+                { kind = "objective", q = q, what = Tr("Entrance: ") .. d.name })
             end
           else
             -- one pin per objective area (spots grouped), with the area radius; finished objectives are left out

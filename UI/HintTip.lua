@@ -1,9 +1,10 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local P = OFA.Pins
 local T = {}
 OFA.HintTip = T
 
-local STATE_LABEL = { todo = "To pick up", doing = "In progress", ready = "To turn in", done = "Completed" }
+local STATE_LABEL = OFA.TT({ todo = "To pick up", doing = "In progress", ready = "To turn in", done = "Completed" })
 local STATE_COLOR = { done = { 0.6, 0.6, 0.6 }, todo = { 1.0, 0.82, 0.0 }, doing = { 0.4, 0.8, 1.0 }, ready = { 0.3, 0.9, 0.4 } }
 local TONE = { npc = { 1.0, 0.82, 0.0 }, info = { 1, 1, 1 }, dim = { 0.65, 0.65, 0.65 } }
 local cur
@@ -24,7 +25,7 @@ function T.Render()
       GameTooltip:AddLine(l.text, c[1], c[2], c[3], true)
     end
   else
-    GameTooltip:AddLine("Hold Shift: where to go", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine(Tr("Hold Shift: where to go"), 0.6, 0.6, 0.6)
   end
   GameTooltip:Show()
 end

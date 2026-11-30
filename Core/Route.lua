@@ -1,4 +1,5 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 -- The ROUTE: built once when you choose your zones (the wizard spinner, or in the background), saved per character,
 -- then followed like a written guide. A step ticks when the game confirms it (also if you do it out of order); the
 -- route is NOT rebuilt after every quest. It is rebuilt only when:
@@ -35,9 +36,12 @@ function Rt.Signature(DB)
     tostring(DB.autoZones ~= false) .. "|" .. table.concat(ign, ",")
 end
 
+-- route format / data version: a saved route of an older one is built again (2: Stormwind, Redridge, Mulgore and
+-- Eastern Plaguelands coordinates corrected in 1.0.12)
+Rt.VERSION = 2
 function Rt.Get()
   local r = SousouPathCharDB and SousouPathCharDB.route
-  if type(r) == "table" and type(r.steps) == "table" then return r end
+  if type(r) == "table" and type(r.steps) == "table" and r.v == Rt.VERSION then return r end
   return nil
 end
 
@@ -51,7 +55,7 @@ function Rt.Store(st, sig)
   end
   table.sort(added)
   SousouPathCharDB.route = {
-    v = 1, sig = sig or Rt.Signature(), steps = st.steps, level = st.startLevel, toLevel = st.ctx.level,
+    v = Rt.VERSION, sig = sig or Rt.Signature(), steps = st.steps, level = st.startLevel, toLevel = st.ctx.level,
     hours = OFA.Sim.TimeTo(st.steps, OFA.MAX_LEVEL or 60) / 3600, added = added, known = st.known0,
   }
   OFA.flightsNew = nil
@@ -73,13 +77,18 @@ local function expand(r)
   local kind = r[1]
   local s = { kind = kind, q = r[2], z = r[3], x = r[4], y = r[5], lvl = r[6], b = r[7], t = r[8], xp = r[9] }
   if kind == "bind" or kind == "hearth" then
-    s.inn = r[10]
-    s.name = kind == "bind" and "Set your Hearthstone" or "Use your Hearthstone"
-    s.who = kind == "bind" and r[10] or nil
+    s.inn = OFA.Names and OFA.Names.Npc(r[10]) or r[10]
+    s.name = kind == "bind" and Tr("Set your Hearthstone") or Tr("Use your Hearthstone")
+    s.who = kind == "bind" and s.inn or nil
     return s
   end
   if kind == "flight" then
-    s.who, s.name = r[10], "Unlock the flight point"
+    s.who, s.name = OFA.Names and OFA.Names.Npc(r[10]) or r[10], Tr("Unlock the flight point")
+    return s
+  end
+  if kind == "train" or kind == "vendor" then
+    s.who = OFA.Names and OFA.Names.Npc(r[10]) or r[10]
+    s.name = kind == "train" and Tr("Train your new spells") or Tr("Sell, repair and restock")
     return s
   end
   if kind == "dungeon" then
@@ -97,7 +106,7 @@ local function expand(r)
   return s
 end
 
-local TRAVEL = { bind = true, hearth = true, flight = true }
+local TRAVEL = { bind = true, hearth = true, flight = true, train = true, vendor = true }
 Rt.TRAVEL = TRAVEL
 
 local function recordDone(r, ctx)
@@ -198,9 +207,26 @@ function Rt.View(ctx, route, limit)
       end
     end
   end
+  -- the XP still to come on the whole route ({ t, cumulative XP }, mobs on the way included): the time to a level
+  -- is read from the XP you really still need, not from the level the route expected you to have by now
+  plan.xpCurve = {}
+  if tBase then
+    local got, mob = 0, 1 + (OFA.Router.MOB_XP_FACTOR or 0)
+    for i = first or 1, #route.steps do
+      local r = route.steps[i]
+      if r[1] == "turnin" and not passedOrDone(i) then
+        local xp = (ctx.xpOverride and ctx.xpOverride[r[2]]) or r[9]
+        if xp and xp > 0 then
+          got = got + xp * mob
+          plan.xpCurve[#plan.xpCurve + 1] = { (r[8] or 0) - tBase, got }
+        end
+      end
+    end
+  end
   local lastRec = route.steps[#route.steps]
   plan.routeLeft = math.max(0, ((lastRec and lastRec[8]) or 0) - (tBase or 0))   -- seconds to the end of the route
   plan.routeTo = route.toLevel
+  plan.routeClock, plan.routeRef = tBase, route   -- where you are on the route's clock (for your pace, Guide)
   plan.added = route.added
   return plan
 end
@@ -255,8 +281,8 @@ end
 function Rt.NeedsRebuild(ctx, route)
   route = route or Rt.Get()
   if ctx.level >= (OFA.MAX_LEVEL or 60) then return nil end
-  if not route then return "no route yet" end
-  if route.sig ~= Rt.Signature() then return "your choices changed" end
+  if not route then return Tr("no route yet") end
+  if route.sig ~= Rt.Signature() then return Tr("your choices changed") end
   local curRec
   for _, r in ipairs(route.steps) do
     if not (recordDone(r, ctx) or ctx.ignored[r[2]]) and (r[1] == "dungeon" or OFA.Data.quests[r[2] or 0]) then
@@ -269,15 +295,17 @@ function Rt.NeedsRebuild(ctx, route)
     if Rt.rebuiltAt == key then return nil end
     return reason, key
   end
-  if not curRec then return guarded("route finished before level " .. (OFA.MAX_LEVEL or 60)) end
+  if not curRec then return guarded(Tr("route finished before level ") .. (OFA.MAX_LEVEL or 60)) end
   local exp = curRec[6] or ctx.level
-  if ctx.level >= exp + DRIFT then return guarded("you are ahead of the route") end
-  if ctx.level <= exp - DRIFT then return guarded("you are behind the route") end
+  if ctx.level >= exp + DRIFT then return guarded(Tr("you are ahead of the route")) end
+  if ctx.level <= exp - DRIFT then return guarded(Tr("you are behind the route")) end
   if curRec[1] == "pickup" then
+    -- your log filled up with quests outside the route: the route plans again around it (abandons, order)
+    if ctx.logMax and (ctx.logUsed or 0) >= ctx.logMax then return guarded(Tr("your quest log is full")) end
     local q = OFA.Data.quests[curRec[2]]
     local sim = { lvl = ctx.level, completed = ctx.completed, active = ctx.active, rep = ctx.rep }
     if q and not OFA.Router.eligible(q, ctx, sim, { ignoreZone = true, ignoreDungeon = true, maxOver = 60 }) then
-      return guarded("the next quest is not offered to you")
+      return guarded(Tr("the next quest is not offered to you"))
     end
   end
   return nil
@@ -300,7 +328,7 @@ function Rt.Step()
   local b = Rt.building
   if not b then return true end
   if not OFA.Sim.Advance(b.sim) then return false end
-  if b.sig ~= Rt.Signature() then Rt.Rebuild("your choices changed"); return false end
+  if b.sig ~= Rt.Signature() then Rt.Rebuild(Tr("your choices changed")); return false end
   Rt.Store(b.sim, b.sig)
   Rt.building = nil
   return true
@@ -327,7 +355,7 @@ end
 function Rt.Check(ctx)
   if Rt.building then
     -- choices changed while building: that build is already old, start again with the new ones
-    if Rt.building.sig ~= Rt.Signature() then Rt.Rebuild("your choices changed") end
+    if Rt.building.sig ~= Rt.Signature() then Rt.Rebuild(Tr("your choices changed")) end
     return true
   end
   -- the wizard builds the route itself (its summary spinner): nothing to do before it is finished

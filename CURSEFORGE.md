@@ -12,6 +12,8 @@
 - **Arrow and markers**: an on-screen arrow to the step, a star over the NPC to talk to and a skull over the mobs to kill.
 - **Quest item button**: use the step's item without opening your bags.
 - **Smart about your character**: works at any level, race and class. It respects reputation requirements, vendor items, the quest log limit (20, and it tells you what to abandon when it is full) and quests already in your log. It stops at level 60.
+- **Service stops**: your class trainer when new spells are waiting, a merchant to sell, repair and restock about every 75 minutes, counted in the times of the route.
+- **Languages**: English, Italiano, Deutsch, Français, Español (texts of the addon); quest, NPC and zone names follow your game client.
 - **Three box styles**: Night, Classic, Glass. Switches in the options.
 
 ## Commands

@@ -1,5 +1,6 @@
 local ADDON, OFA = ...
-local styleSel
+local Tr = OFA.T
+local styleSel, langSel
 local K = OFA.UIKit
 local B = {}
 OFA.BlizzOptions = B
@@ -17,27 +18,27 @@ local function build()
   title:SetText("SousouPath")
   local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-  sub:SetText("Leveling planner for WoW: Forever. The same settings are in the window (/sp).")
+  sub:SetText(Tr("Leveling planner for WoW: Forever. The same settings are in the window (/sp)."))
 
   -- general options
-  K.text(panel, 10, 16, -62, 200, "LEFT", GOLD):SetText("OPTIONS")
+  K.text(panel, 10, 16, -62, 200, "LEFT", GOLD):SetText(Tr("OPTIONS"))
   local DB = function() return SousouPathDB end
   local specs = {
-    { "Include elite quests", "They need a group.",
+    { Tr("Group elite quests"), Tr("Off: only elites you outlevel by 4."),
       function() return DB().allowElite end, function(v) DB().allowElite = v; OFA.Recompute() end },
-    { "Blizzard waypoint on the step", "Marker on map and tracker.",
+    { Tr("Blizzard waypoint on the step"), Tr("Marker on map and tracker."),
       function() return DB().waypoint end, function(v) DB().waypoint = v; OFA.Recompute() end },
-    { "On-screen arrow", "With the distance to the next step.",
+    { Tr("On-screen arrow"), Tr("With the distance to the next step."),
       function() return DB().arrow end, function(v) DB().arrow = v; OFA.Recompute() end },
-    { "Show the \"Next step\" box", "The compact HUD.",
+    { Tr("Show the \"Next step\" box"), Tr("The compact HUD."),
       function() return DB().shown ~= false end, function(v) if v then OFA.UI.Show() else OFA.UI.Hide() end end },
-    { "Lock box and arrow position", "No dragging.",
+    { Tr("Lock box and arrow position"), Tr("No dragging."),
       function() return DB().locked end, function(v) DB().locked = v end },
-    { "Dungeon quests", "Inside the route (group needed).",
+    { Tr("Dungeon quests"), Tr("Inside the route (group needed)."),
       function() return DB().dungeons ~= false end, function(v) DB().dungeons = v; OFA.Recompute() end },
-    { "Minimap button", "Shift + right-click: opens the route.",
+    { Tr("Minimap button"), Tr("Shift + right-click: opens the route."),
       function() return not DB().minimap.hide end, function(v) OFA.Minimap.SetShown(v) end },
-    { "Markers on NPCs and mobs", "Star over the step NPC, skull over its mobs.",
+    { Tr("Markers on NPCs and mobs"), Tr("Star over the step NPC, skull over its mobs."),
       function() return DB().marks ~= false end, function(v) OFA.Marks.Toggle(v) end },
   }
   for i, sp in ipairs(specs) do
@@ -46,10 +47,10 @@ local function build()
   end
 
   -- zones: chosen in the window (there are many)
-  K.text(panel, 10, 310, -62, 200, "LEFT", GOLD):SetText("ZONES")
-  local bz = K.button(panel, "Choose zones...", 240, 24, function() OFA.Window.Toggle("zones") end)
+  K.text(panel, 10, 310, -62, 200, "LEFT", GOLD):SetText(Tr("ZONES"))
+  local bz = K.button(panel, Tr("Choose zones..."), 240, 24, function() OFA.Window.Toggle("zones") end)
   bz:SetPoint("TOPLEFT", 304, -80)
-  local bz2 = K.button(panel, "Use the recommended zones", 240, 24, function()
+  local bz2 = K.button(panel, Tr("Use the recommended zones"), 240, 24, function()
     local raceID = OFA.RaceID()
     SousouPathDB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))
     OFA.Recompute()
@@ -59,8 +60,8 @@ local function build()
   -- quest pins (right column, below the zones)
   K.text(panel, 10, 310, -172, 200, "LEFT", GOLD):SetText("MAP")
   local pinSpecs = {
-    { "Quests on the map", "map" },
-    { "Quests on the minimap", "minimap" },
+    { Tr("Quests on the map"), "map" },
+    { Tr("Quests on the minimap"), "minimap" },
   }
   for i, sp in ipairs(pinSpecs) do
     local key = sp[2]
@@ -75,16 +76,19 @@ local function build()
   styleSel = K.styleSelector(panel, 304, -270, 78)
 
   -- actions
-  local b1 = K.button(panel, "Open the SousouPath window", 240, 24, function() OFA.Window.Toggle("route") end)
-  b1:SetPoint("TOPLEFT", 16, -388)
-  local b2 = K.button(panel, "Run the setup wizard again", 240, 24, function() OFA.Wizard.Open() end)
-  b2:SetPoint("TOPLEFT", 16, -418)
-  local b3 = K.button(panel, "Restore ignored quests and dungeons", 240, 24, function()
+  local b1 = K.button(panel, Tr("Open the SousouPath window"), 240, 24, function() OFA.Window.Toggle("route") end)
+  b1:SetPoint("TOPLEFT", 16, -412)
+  local b2 = K.button(panel, Tr("Run the setup wizard again"), 240, 24, function() OFA.Wizard.Open() end)
+  b2:SetPoint("TOPLEFT", 16, -442)
+  local b3 = K.button(panel, Tr("Restore ignored quests and dungeons"), 240, 24, function()
     SousouPathDB.ignored = {}
     SousouPathDB.ignoredDungeons = {}
     OFA.Recompute()
   end)
-  b3:SetPoint("TOPLEFT", 16, -448)
+  b3:SetPoint("TOPLEFT", 16, -472)
+  -- language: right column, under the box style (the left column ends with the toggles and the buttons)
+  langSel = K.langPicker(panel, 240)
+  langSel:SetPoint("TOPLEFT", 304, -326)
 
   panel:SetScript("OnShow", function() B.Refresh() end)
   panel.OnCommit = function() end
@@ -97,6 +101,7 @@ function B.Refresh()
   if not SousouPathDB then return end
   for _, t in ipairs(toggles) do t.refresh() end
   for _, r in ipairs(zoneRows) do r.refresh() end
+  if langSel then langSel.refresh() end
   if styleSel then styleSel.refresh() end
 end
 
@@ -125,8 +130,8 @@ function B.Open()
       InterfaceOptionsFrame_OpenToCategory(panel)
       InterfaceOptionsFrame_OpenToCategory(panel)   -- known client bug: needs to be called twice
     else
-      error("no menu API")
+      error(Tr("no menu API"))
     end
   end)
-  if not ok then OFA.Say("open the game menu > Options > AddOns > SousouPath") end
+  if not ok then OFA.Say(Tr("open the game menu > Options > AddOns > SousouPath")) end
 end

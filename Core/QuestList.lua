@@ -1,10 +1,11 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local R = OFA.Router
 local U = OFA.Util
 local QL = {}
 OFA.QuestList = QL
 
-QL.LABEL = { todo = "To pick up", doing = "In progress", ready = "To turn in" }
+QL.LABEL = OFA.TT({ todo = "To pick up", doing = "In progress", ready = "To turn in" })
 
 local function objSummary(q)
   local names = {}
@@ -33,16 +34,16 @@ local function makeRow(q, state, ctx, b)
   local pt
   if state == "todo" then
     pt = q.P
-    r.sub = turn and ("Turn in to: " .. turn) or ""
+    r.sub = turn and (Tr("Turn in to: ") .. turn) or ""
   elseif state == "doing" then
     pt = q.O or q.P or q.F
     local what = objSummary(q)
-    if q.inst and OFA.DungeonById[q.inst] then what = "Entrance: " .. OFA.DungeonById[q.inst].name end
+    if q.inst and OFA.DungeonById[q.inst] then what = Tr("Entrance: ") .. OFA.DungeonById[q.inst].name end
     r.sub = what
-    if turn then r.sub = (what ~= "" and (what .. "  -  ") or "") .. "Turn in to: " .. turn end
+    if turn then r.sub = (what ~= "" and (what .. "  -  ") or "") .. Tr("Turn in to: ") .. turn end
   else
     pt = q.F
-    r.sub = turn and ("Turn in to: " .. turn) or ""
+    r.sub = turn and (Tr("Turn in to: ") .. turn) or ""
   end
   if pt then r.target = { z = pt.z, x = pt.x, y = pt.y } end
   return r
@@ -140,7 +141,7 @@ end
 local OBJ_YD, NPC_YD = 250, 12
 local function classOf(s)
   if s.kind == "pickup" or s.kind == "turnin" then return "npc" end
-  if s.kind == "bind" or s.kind == "hearth" or s.kind == "abandon" or s.kind == "flight" then return s.kind end
+  if s.kind == "bind" or s.kind == "hearth" or s.kind == "abandon" or s.kind == "flight" or s.kind == "train" or s.kind == "vendor" then return s.kind end
   return s.kind == "dungeon" and "dng" or "obj"
 end
 function QL.Stops(ctx, plan)
@@ -182,13 +183,17 @@ function QL.Stops(ctx, plan)
     if first.kind == "dungeon" then
       st.title = first.name
     elseif first.kind == "bind" then
-      st.title = (first.inn or "Innkeeper") .. " (inn)"
+      st.title = (first.inn or Tr("Innkeeper")) .. " (inn)"
     elseif first.kind == "hearth" then
-      st.title = "Hearthstone"
+      st.title = Tr("Hearthstone")
     elseif first.kind == "flight" then
-      st.title = (first.who or "Flight master") .. " (flight master)"
+      st.title = (first.who or Tr("Flight master")) .. Tr(" (flight master)")
+    elseif first.kind == "train" then
+      st.title = (first.who or Tr("Class trainer")) .. Tr(" (class trainer)")
+    elseif first.kind == "vendor" then
+      st.title = (first.who or Tr("Merchant")) .. Tr(" (merchant)")
     elseif first.kind == "abandon" then
-      st.title = "Quest log full"
+      st.title = Tr("Quest log full")
     elseif #st.npcs > 0 then
       st.title = table.concat(st.npcs, ", ", 1, math.min(#st.npcs, 2)) .. (#st.npcs > 2 and (" +" .. (#st.npcs - 2)) or "")
     else
@@ -196,7 +201,7 @@ function QL.Stops(ctx, plan)
       for _, it in ipairs(st.items) do
         if it.what and it.what ~= "" and #names < 2 then names[#names + 1] = it.what end
       end
-      st.title = #names > 0 and table.concat(names, ", ") or (first.name or "Objectives")
+      st.title = #names > 0 and table.concat(names, ", ") or (first.name or Tr("Objectives"))
     end
   end
   return stops
@@ -227,10 +232,10 @@ function QL.ByZone(rows, extra)
 end
 
 -- verb for a quest's objectives (route list, tooltips): what you actually do there, not a generic "Complete"
-local OBJ_VERB = { kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" }
+local OBJ_VERB = OFA.TT({ kill = "Kill", item = "Collect", obj = "Use", trigger = "Go to" })
 function QL.ObjectiveVerb(q)
   local o = q and q.o and q.o[1]
-  if not o then return "Do" end
-  if o.buy then return "Buy" end
-  return OBJ_VERB[o.t] or "Do"
+  if not o then return Tr("Do") end
+  if o.buy then return Tr("Buy") end
+  return OBJ_VERB[o.t] or Tr("Do")
 end

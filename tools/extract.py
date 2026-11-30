@@ -121,7 +121,8 @@ MODES = {frozenset((1519, 1537)): "tram", frozenset((1519, 11)): "boat", frozens
          frozenset((11, 267)): "boat", frozenset((267, 148)): "boat", frozenset((11, 15)): "boat",
          frozenset((1497, 33)): "zeppelin", frozenset((440, 16591)): "boat"}
 
-# Era -> Forever: AreaID -> (sx, ox, sy, oy), from QuestieDB src/support/eraToForever.lua
+# Era -> Forever: AreaID -> (sx, ox, sy, oy), from QuestieDB src/support/eraToForever.lua. ONLY for Era data (the
+# dungeon entrances of dungeons.lua): the Forever flavor's quests, NPCs and objects are already Forever coordinates.
 ERA_TO_FOREVER = {
     215: (0.8348002068275978, 7.007453108736848, 0.8349418225477033, 13.15387327724201),
     139: (0.8997577709204458, -1.6464926382438023, 0.9004358590984077, -3.7790494664060477),
@@ -357,7 +358,8 @@ class Db:
 
     def spawn_zones(self, kind, i):
         sp = g(self.npc.get(i), 7) if kind == "npc" else g(self.obj.get(i), 4)
-        return {z: [fwd(z, x, y) for x, y in pts] for z, pts in self._zones(sp).items()}
+        # the Forever flavor's spawns are already in Forever coordinates: no conversion (it was applied twice)
+        return {z: list(pts) for z, pts in self._zones(sp).items()}
 
     def item_zones(self, item_id):
         it = self.item.get(item_id)
@@ -439,7 +441,7 @@ def objective_zone_points(db, q):
         zs = g(trig, 2)
         d = {}
         for z, pts in Db._zones(zs).items():
-            d[z] = [fwd(z, x, y) for x, y in pts]
+            d[z] = list(pts)
         res.append(("trigger", None, g(trig, 1), d, 0))
     return res
 

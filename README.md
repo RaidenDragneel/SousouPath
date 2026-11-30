@@ -1,8 +1,14 @@
-# SousouPath v1.0.11 - leveling route for WoW: Forever
+# SousouPath v1.0.12 - leveling route for WoW: Forever
 
 Pick the zones you want to level in, from 1 to 60: SousouPath builds the best route (XP/time) **once**, saves it, and
 you follow it like a written guide. No modes: **class** quests and **dungeons** are part of the route by default, even
 outside the chosen zones, because they give a lot of XP.
+
+## Languages
+The texts of the addon are in English, Italiano, Deutsch, Français and Español: "Language of the texts" in the
+options (or `/sp lang auto|en|it|de|fr|es`). "Auto" follows the game client; you can pick another one (e.g. Italian
+texts with an English client). The names of quests, NPCs, items and zones always follow the game client, so they match
+what you see in the game.
 
 ## Installation
 Copy the `SousouPath` folder into `World of Warcraft\_forever_\Interface\AddOns\` and type `/reload`.
@@ -29,13 +35,19 @@ for a Skyborne) the wizard warns you: the trip is long and some quests there are
 - **Second optimization pass**: when the route is built, its stops and whole excursions are reordered to cut the
   back and forth (quest order, chains, levels and the quest log limit are kept). Routes are 13-17% shorter.
 - **Recommended path**: computed with the route builder (tools/make_paths.py): the zones a whole 1-60 route really
-  uses when it may pick any zone of your faction. Estimated 1-60: ~85-99 h depending on race and class.
+  uses when it may pick any zone of your faction. Estimated 1-60: ~95-105 h depending on race and class (service stops included, no group elite quests).
 - **Flight points**: on the first visit of a zone with a flight master you don't know, "Unlock the flight point"
   is a step of the route (where it costs the smallest detour).
 - **Class teleports**: mages (capitals from level 20, Darnassus / Thunder Bluff from 30) and druids (Moonglade from
   10) are routed through their teleports when faster; the box says which one to cast.
 - **Hearthstone**: "Set your Hearthstone here" at an inn the route comes back to after a long trip, "Use your
   Hearthstone" for the trip back (the quest item button shows the stone). Cooldown respected (read from the game).
+- **Service stops**: your class trainer when new spells are waiting (where the route passes by; if none is on the
+  way, after 4 levels it goes to the one with the cheapest detour, never more than 6 levels behind), and a merchant
+  who repairs about every 75 minutes of play (sell, repair, food and water, arrows for hunters). The times of the
+  route include them (about +3.5 h on a 1-60).
+- **Elite quests**: quests with elites to beat (an elite objective, or spots guarded by elites like the Plaguewood
+  buildings) are in the route only once you outlevel those elites by 4, or always with "Group elite quests" on.
 - **Clear the area before leaving**: quests offered where you stand are picked up at once, and the quests near you
   are done before a far trip when they yield almost as much (no walking away and coming back).
 - **Hubs**: at a place with many quests it picks them **all up together**, then does the objectives in the
@@ -84,6 +96,8 @@ The box shows **one step at a time**, like a guide: one NPC, or one area with it
 - **Travel**: if the step is in another zone, one line (`Travel to Westfall (boat) ~6m`).
 - **Later on the route**: the quests already in your log, with their next objective and counter.
 - **Inn and Hearthstone**: `Talk to <innkeeper>` / `Set your Hearthstone here`, or `Use your Hearthstone`.
+- **Trainer and merchant**: `Talk to <trainer>` / `Train your new spells`, `Talk to <merchant>` / `Sell, repair and
+  restock`. Ticked when you open the trainer (not a profession one) or the merchant window.
 - **Pace**: XP/hour **measured** in the session (`~` = estimate in the first minutes), time to the next level, level bar.
 - **... menu**: Skip this step, Mark it on the map, Show nearby objectives (off by default), **nearby services**
   (vendor, repair, innkeeper, flight master, class trainer, bank, mailbox, auction house, stable master: the arrow

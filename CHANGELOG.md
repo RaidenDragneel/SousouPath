@@ -1,5 +1,86 @@
 # Changelog
 
+## 1.0.12
+**New version notice**
+- The players with SousouPath in your guild or group tell each other their version (addon messages, nothing in
+  the chat). When someone has a newer one, one line in the chat: "A newer version (x) is available on CurseForge.
+  You are using y." Once a session, and again at the next logins until you update.
+- The version in the window footer comes from the addon itself (no longer written by hand).
+
+**Elite quests**
+- The addon now knows which quests need you to beat elites: an elite to kill, or spots guarded by elites (e.g.
+  "When Smokey Sings, I Get Violent": every Plaguewood building has its elite protector). 170 quests
+  (tools/make_elite.py, from the mobs of the database).
+- The option is now **Group elite quests**. Off (default): those quests come only once you outlevel their elites by
+  4 levels, so the easy ones are still in, the group ones are not. On: all of them (you play in a group).
+- Route times grow a little (~+8 h on a whole 1-60): the hours of the group quests were counted as if you could do
+  them alone.
+
+**Is the quest really offered? Checked in the game, for every quest**
+- At the quest giver of the step, if he is not there (nobody with his name around you for a few seconds, e.g.
+  Orthas, who appears only when you kill a Slack-Jawed Ghoul) or he is there but does not offer the quest (a
+  requirement the database does not know), a popup asks to skip it: it leaves the route (Options: "Restore ignored
+  quests and dungeons" brings it back). Works for any quest at any level, no list to keep by hand.
+- When something you did unlocks quests the route did not count on (a reputation tier, a quest turned in outside
+  the route), a popup asks to recalculate the route.
+- World PvP and event quests (objectives with an internal placeholder name, e.g. the Eastern Plaguelands tower
+  captures of Emmisary Whitebeard, Silithus dust) are never in the route.
+
+**Your zones, strictly**
+- A quest is suggested only if its objectives and its turn-in are in your zones too (or a capital), not just its
+  quest giver: e.g. "Toxic Horrors" is given in Winterspring but done in Felwood, so with Felwood not chosen it is
+  not on the route. Dungeon and class quests are the exception.
+- The same for quests already in your log: one in a zone you did not choose, or with elites you cannot beat alone,
+  is shown as "not on your route" instead of sending you there.
+
+**Fixes**
+- Quest data brought up to date with QuestieDB 1.1.7 for 943 quests already in the addon (until now only the new
+  quests had been added): prerequisites, classes, races, minimum levels, mutually exclusive quests and positions.
+  E.g. "Oh No Ye Don't!" is offered after "Oi!" is turned in (and only to paladins), no longer together with it.
+- "Send Me On Me Way" and "A Thane's Gratitude" (paladins, Eastern Plaguelands) come after "A Wee Bit O'
+  Necromancy" (Stratholme): the Rotting Dwarf Corpse offers nothing before. The database lacks this link, so the
+  addon has its own small list of corrections (Data/Fixes.lua).
+- Quest log full with quests outside the route (picked up on your own, or not in the database): when the next step
+  is a pickup, the route is planned again around it (what to abandon, in which order). Before, it kept telling you
+  to accept quests that no longer fit.
+- Time to level, steadier and the same everywhere: the box and the window (now written the same way, "3h 30m")
+  take the route's own time, adjusted by your pace on the route, measured over the last 45 minutes (from 15
+  minutes of play; the step you are on counts at the route's speed until it takes longer than expected, so a long
+  kill quest does not look like "no progress"). Before, the box used the XP/h of the last minutes: XP comes in bursts (a batch of turn-ins,
+  then a long kill quest), so the time jumped from 1h 20m to 4h in a few minutes, and the window said another thing.
+  The route's time is read from the XP you really still need (the route's turn-ins to come, mobs included), not
+  from the level the route expected you to have by now (it said "9m to lvl 60" with 17% of the level to go).
+- **Wrong positions in Stormwind, Redridge Mountains, Mulgore and Eastern Plaguelands**: Forever redrew the maps of
+  these four zones, and the database already has their new coordinates; the addon converted them a second time, so
+  NPCs, objectives and services were off (in Eastern Plaguelands by about 500 yards: "Talk to Caretaker Alen" while
+  standing next to him). All their coordinates are now the ones of the game. Your saved route is built again once.
+- The route no longer sends you to endgame reputation quests at level 55-60 (e.g. "The Elemental Equation" from
+  Archmage Angela Dosantos, the other Argent Dawn Naxxramas quests, Ahn'Qiraj and Cenarion Council quests,
+  quartermasters): they are not leveling quests, and their NPCs may not be in the world.
+
+**Service stops**
+- The route now sends you to your **class trainer** when new spells are waiting: at the trainer of your class the
+  route passes by, and if none is on the way, after 4 levels to the one with the cheapest detour (a capital too).
+  You never fall behind by more than 6 levels. The box says `Talk to <trainer>` / `Train your new spells`; it ticks
+  when you open the trainer window (a profession trainer does not count).
+- About every 75 minutes of play, a stop at a **merchant who repairs** where the route passes by: sell the loot,
+  repair, buy food and water (and arrows for hunters).
+- The times of the route (box, window, wizard) include these stops: about +3.5 h on a whole 1-60, time you spent
+  anyway, now counted.
+
+**Languages**
+- The texts of the addon (wizard, box, window, options, arrow, chat messages) are now in English, Italian, German,
+  French and Spanish. "Language of the texts" in the options (also in the wizard and in Options > AddOns, or
+  `/sp lang auto|en|it|de|fr|es`): "Auto" follows the game client, or pick one, e.g. Italian texts with an English
+  client. The change applies after a reload ("Apply" does it).
+- The names of the game (quests, NPCs, items, zones, class teleports) always follow the game client, so they match
+  what you see in the game: on a non-English client they are read from the game itself, a few at a time, and saved
+  for the next sessions. Before, they were always in English (the quest database is in English).
+- On a non-English client the NPC and mob markers now work too (they compare the names in the client's language).
+- Buttons and tabs: a longer translation is cut with "..." instead of spilling out.
+- Options > AddOns > SousouPath: the language choice is under the box style; the buttons no longer overlap the
+  last switch ("Markers on NPCs and mobs").
+
 ## 1.0.11
 **Game client protections**
 - Fixed a Lua error ("attempted to index a table that cannot be indexed with secret keys", Marks.lua): the game can

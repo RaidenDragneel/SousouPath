@@ -11,6 +11,8 @@
 - `Data/Extra.lua` (reputation quests, item vendors and materials) is derived from the QuestieDB Forever package data (GPL-3.0).
 - `Data/UseItems.lua` (items a quest gives or needs, for the quest item button) is derived from the QuestieDB Forever data (GPL-3.0).
 - `Data/ItemStarts.lua` (where the items that start a quest come from) is derived from the QuestieDB Forever data (GPL-3.0), by `tools/extract_itemstarts.py`.
+- `Locales/*.lua` (translations of the addon texts) are written for SousouPath (`tools/i18n_texts.py`); the names of the game come from the game client at run time.
+- `Data/NpcIds.lua` (NPC ids of the names shown, to read them in the client's language) is derived from the QuestieDB Forever data (GPL-3.0), by `tools/extract_npcids.py`.
 - `Data/Paths.lua` (recommended paths) is computed by `tools/make_paths.py` with the addon's own route builder on the data above.
 - `Data/Transport.lua` (where boats, zeppelins and skycutters leave): Zephras Isle, Southshore, Stormwind Harbor,
   Powderfuse Port and Auberdine from the QuestieDB Forever NPC and object data; the classic docks and towers are approximate coordinates written by hand.

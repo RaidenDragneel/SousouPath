@@ -1,11 +1,12 @@
 local ADDON, OFA = ...
+local Tr = OFA.T
 local K = OFA.UIKit
 local GOLD = K.GOLD
 local solid, text = K.solid, K.text
 
 -- Accordion groups: bands defined in Core/Profiles.lua (by the zone's TYPICAL level = center of its range)
 local GROUPS = OFA.ZoneBands
-local CONT = { K = "Kalimdor", E = "Eastern Kingdoms" }
+local CONT = OFA.TT({ K = "Kalimdor", E = "Eastern Kingdoms" })
 local FACT = {
   A = { "Alliance", 0.55, 0.75, 1.00 },
   H = { "Horde", 1.00, 0.55, 0.50 },
@@ -151,9 +152,9 @@ function K.zoneBanners(parent, o)
 
     local Z = OFA.Zones[z.area] or {}
     b.name:SetText(z.name)
-    b.sub:SetText(string.format("%s  \194\183  lvl %d-%d", CONT[Z.cont] or "?", z.min, z.max))
+    b.sub:SetText(string.format(Tr("%s  \194\183  lvl %d-%d"), CONT[Z.cont] or "?", z.min, z.max))
     local f = FACT[z.faction] or FACT.B
-    b.fac:SetText(f[1])
+    b.fac:SetText(Tr(f[1]))
     b.fac:SetTextColor(f[2], f[3], f[4])
 
     b:SetScript("OnEnter", function() b.hover = true; B.paint(b) end)
@@ -226,9 +227,9 @@ function K.zoneBanners(parent, o)
       local zs = groups[g.key]
       if #zs > 0 then
         local h = B.headers[g.key]
-        h.label:SetText(g.label)
+        h.label:SetText(Tr(g.label))
         local n = groupSelected(zs)
-        h.count:SetText(n > 0 and (n .. " selected  |  " .. #zs .. " zones") or (#zs .. " zones"))
+        h.count:SetText(n > 0 and (n .. Tr(" selected  |  ") .. #zs .. Tr(" zones")) or (#zs .. Tr(" zones")))
         if B.collapsed[g.key] then h.vbar:Show() else h.vbar:Hide() end
         B.places[#B.places + 1] = { f = h, x = 0, y = y, h = HH }
         y = y + HH + GAP
