@@ -86,6 +86,13 @@ local function expand(r)
     s.who, s.name = OFA.Names and OFA.Names.Npc(r[10]) or r[10], Tr("Unlock the flight point")
     return s
   end
+  if kind == "grind" then
+    -- kill mobs here until a level (r[11]; nil: for a while, the route goes on after)
+    s.who = OFA.Names and OFA.Names.Npc(r[10]) or r[10]
+    s.toLevel = r[11]
+    s.name = r[11] and string.format(Tr("Grind to level %d"), r[11]) or Tr("Grind for a while")
+    return s
+  end
   if kind == "train" or kind == "vendor" then
     s.who = OFA.Names and OFA.Names.Npc(r[10]) or r[10]
     s.name = kind == "train" and Tr("Train your new spells") or Tr("Sell, repair and restock")
@@ -106,7 +113,7 @@ local function expand(r)
   return s
 end
 
-local TRAVEL = { bind = true, hearth = true, flight = true, train = true, vendor = true }
+local TRAVEL = { bind = true, hearth = true, flight = true, train = true, vendor = true, grind = true }
 Rt.TRAVEL = TRAVEL
 
 local function recordDone(r, ctx)
@@ -143,7 +150,8 @@ function Rt.View(ctx, route, limit)
   local passed = {}
   for i = #route.steps, 1, -1 do
     local r = route.steps[i]
-    if TRAVEL[r[1]] then passed[i] = travelDone[i] or nextDone or (r[1] == "flight" and flights[r[3]]) or false
+    if TRAVEL[r[1]] then passed[i] = travelDone[i] or nextDone or (r[1] == "flight" and flights[r[3]])
+      or (r[1] == "grind" and r[11] and ctx.level >= r[11]) or false
     else nextDone = recordDone(r, ctx) end
   end
   local function passedOrDone(i)

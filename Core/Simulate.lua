@@ -16,6 +16,7 @@ end
 
 -- ctx: a context like OFA.BuildContext() (zones = the chosen ones). Returns a simulation state.
 function Sim.New(ctx)
+  if OFA.Learn then OFA.Learn.Apply() end      -- XP from mobs as you play (learned), or the default
   local c = {}
   for k, v in pairs(ctx) do c[k] = v end
   c.completed, c.active = copySet(ctx.completed), copySet(ctx.active)
@@ -134,7 +135,7 @@ advance = function(st)
     -- compact record: { kind, q, z, x, y, lvl, bundle, t (seconds from the route start), xp, inst, quests }
     local r2 = function(v) return v and math.floor(v * 100 + 0.5) / 100 end
     st.steps[#st.steps + 1] = { s.kind, s.q, s.z, r2(s.x), r2(s.y), s.lvl, st.bOff + (s.b or 0),
-      math.floor(st.seconds + (s.t or 0) + 0.5), s.xp and math.floor(s.xp + 0.5), s.inst, s.quests }
+      math.floor(st.seconds + (s.t or 0) + 0.5), s.xp and math.floor(s.xp + 0.5), s.inst, s.toLevel or s.quests }
     if (s.b or 0) > maxB then maxB = s.b end
     track(st, s)
     if s.kind == "pickup" then ctx.active[s.q] = ctx.active[s.q] or { complete = false }

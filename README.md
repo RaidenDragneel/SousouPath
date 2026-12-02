@@ -1,4 +1,4 @@
-# SousouPath v1.0.12 - leveling route for WoW: Forever
+# SousouPath v1.0.13 - leveling route for WoW: Forever
 
 Pick the zones you want to level in, from 1 to 60: SousouPath builds the best route (XP/time) **once**, saves it, and
 you follow it like a written guide. No modes: **class** quests and **dungeons** are part of the route by default, even
@@ -46,6 +46,15 @@ for a Skyborne) the wizard warns you: the trip is long and some quests there are
   way, after 4 levels it goes to the one with the cheapest detour, never more than 6 levels behind), and a merchant
   who repairs about every 75 minutes of play (sell, repair, food and water, arrows for hunters). The times of the
   route include them (about +3.5 h on a 1-60).
+- **Grind and death skip**: kills mobs to fill the last bit of a level when the next quests are far away; up to
+  level 10, dying and coming back at a graveyard near the next stop when it is faster (no penalty at that level).
+- **Shared quest facts**: where quest givers, turn-ins and objectives really are, and quests that are not offered,
+  noted while you play and swapped with the other SousouPath players you meet; two players who agree correct the
+  data for everyone (`/sp share`, `/sp share off`). No names, chat, items or gold are shared.
+- **Quest notes**: a note button on every quest of the window; your notes travel with your quest facts and the other
+  players' notes show in the quest tooltip.
+- **Learns from how you play**: the XP your kills give (compared with your quests) and your pace on the route, per
+  character: the route and its times fit your class and your way of playing (`/sp debug` shows them).
 - **Elite quests**: quests with elites to beat (an elite objective, or spots guarded by elites like the Plaguewood
   buildings) are in the route only once you outlevel those elites by 4, or always with "Group elite quests" on.
 - **Clear the area before leaving**: quests offered where you stand are picked up at once, and the quests near you

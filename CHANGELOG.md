@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.0.13
+**Shared quest facts: the data gets better with every player** (idea from Profession Planner, code of our own)
+- While you play, the addon notes a few quest facts with their position: where you accepted a quest (the quest
+  giver), where you turned it in, a few spots where its objectives moved on, and a quest giver who was not there or
+  did not offer the quest (when you skip it from the popup). Nothing else: no names, no chat, no items, no gold.
+- Players with SousouPath find each other in the background (hidden addon whispers to the players you meet, one
+  message to your group and guild, contacts passed on) and swap these reports. At most one message per second,
+  nothing in combat or in instances. `/sp share` shows the status, `/sp share off` stops it.
+- The reports correct the quest data in memory: a quest giver, a turn-in or the objectives of a quest are moved
+  where two players agree (your own records always win); a quest that two players could not get, and nobody got,
+  leaves the routes. Received reports are checked strictly and never run as code.
+- tools/merge_reports.py merges the reports into Data/Community.lua for the next version, so new players start with
+  the corrections.
+- **Share data** button (bottom right of the window, or `/sp share`): a window in the SousouPath style with the
+  page where to post (https://sousoupath-share.sousoupath-wow.workers.dev, no account needed) and your quest facts in
+  one line already selected, to copy with Ctrl+C and paste there; what the line holds (quest givers, turn-ins,
+  objective spots, quests not offered, notes); "I shared this" once posted. Next to the button: "Community data: N
+  players". tools/merge_reports.py reads those lines too.
+- **Quest notes**: every quest in the Route and Completed tabs has a note button. Write a line for yourself and the
+  others ("the giver walks around the camp", "loot the crates behind the tent"): it travels with your quest facts,
+  and the other players' notes show in the quest tooltip and in the note window (up to 5 per quest, one line, no
+  colors or links). tools/merge_reports.py lists the new notes to read before a release and leaves out the ones in
+  tools/notes_blocklist.txt.
+- A reminder in the chat, at most every 2 days, when you have recorded new facts since you last shared, with a
+  [Share it] link (`/sp share remind off` to turn it off).
+
+**The addon learns from how you play** (saved per character, nothing sent anywhere)
+- XP from mobs: how much XP your kills give compared with your quests (rested XP left out). The route uses it to know
+  when you level up, instead of a fixed guess (mobs = 80% of the quest XP), from about 30k quest XP on.
+- Your pace on the route (real time / route time): measured each session and kept. The wizard, the box and the window
+  use it from the start of a session, until the pace of the session is measured.
+- `/sp debug` shows what was learned.
+
+**Smarter route** (ideas from the leveling guides, rules of our own)
+- **Grind a small gap**: when the best next quests are in another zone and only the last part of a level is
+  missing (up to 35%, at most 15 minutes), the route has you kill mobs of your level right there until the level
+  ("Kill <mob>" / "Grind to level N"), if that gives more XP per hour than the trip. Once per level.
+- **Death skip up to level 10** (no resurrection sickness yet): when the graveyard nearest to you is much closer to
+  the next stop, the box says "Faster: die and release, you come back at the graveyard near the stop", and the
+  route counts it. Graveyards from the spirit healers of the database (84 in 43 zones).
+- **Merchant stops more often at the start** (small bags): every 30 minutes below level 10, 50 below 20, then 75.
+- **One class quest city**: when your class has a quest for that level in your zones (e.g. warriors' Bartleby in
+  Stormwind), the same training in another city outside your zones (Vejrek in Ironforge / Dun Morogh) is left out.
+  No more back and forth Ironforge - Dun Morogh at level 10 for a human.
+- **Fewer pointless trips, for every race and class**: a new check (tools/audit_routes.py) builds the whole 1-60
+  route and lists short visits between two stays in the same zone, short stays on the other continent, zones not
+  chosen and long legs. From what it found:
+  - the class trainer is looked for only on your continent (no boat to Theramore to train);
+  - the route stays on its continent unless the other one is clearly better (twice as much XP per hour);
+  - only the 3 zones with the most XP left (plus yours) can start a group of quests: with many zones of the same
+    levels chosen, the route no longer hops between them for one or two quests each (e.g. an orc warrior: 16 trips
+    to the other continent and back on a 1-60, now 7).
+
 ## 1.0.12
 **New version notice**
 - The players with SousouPath in your guild or group tell each other their version (addon messages, nothing in

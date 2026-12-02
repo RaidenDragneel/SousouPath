@@ -77,7 +77,8 @@ local function prefixes(st)
     pre[k] = { lv, xp, log }
     for _, r in ipairs(bl.steps) do
       if r[1] == "pickup" then log = log + 1
-      elseif r[1] == "turnin" then log = log - 1; lv, xp = addXP(lv, xp, r[9] or 0) end
+      elseif r[1] == "turnin" then log = log - 1; lv, xp = addXP(lv, xp, r[9] or 0)
+      elseif r[1] == "grind" then lv, xp = addXP(lv, xp, r[9] or 0) end
     end
   end
   return pre
@@ -136,6 +137,8 @@ local function valid(st, list, a, pre, P, T, Ob)
         if Ob[id] and not (objDone[id] or Ob[id] < a) then return false end
         turned[id] = true
         log = log - 1
+        lv, xp = addXP(lv, xp, r[9] or 0)
+      elseif kind == "grind" then
         lv, xp = addXP(lv, xp, r[9] or 0)
       elseif kind == "abandon" then
         if P[id] and not (picked[id] or pickedBefore(id)) then return false end
@@ -239,7 +242,8 @@ function O.Steps(st, origSteps)
       OFA.Router.SetLevel(lv)
       t = t + (prev and dist(prev, r) or 0) + (dur[r] or 0)
       local c = { r[1], r[2], r[3], r[4], r[5], lv, r[7], math.floor(t + 0.5), r[9], r[10], r[11] }
-      if r[1] == "turnin" then lv, xp = addXP(lv, xp, r[9] or 0) end
+      if r[1] == "turnin" then lv, xp = addXP(lv, xp, r[9] or 0)
+      elseif r[1] == "grind" then c[11] = lv + 1; lv, xp = addXP(lv, xp, r[9] or 0) end
       out[#out + 1] = c
       prev = r
     end

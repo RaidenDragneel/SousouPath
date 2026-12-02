@@ -284,6 +284,9 @@ local function yn(v) return v and Tr("yes") or Tr("no") end
 
 function W.ShowResult(sm)
   ui.lastSummary = sm
+  -- the route's hours at your pace (learned in the past sessions), as the box and the window will show them
+  local pace = OFA.Learn and OFA.Learn.Pace()
+  if pace and not sm.paced then sm.hours, sm.paced = sm.hours * pace, true end
   ui.load:Hide()
   ui.res:Show()
   local maxL = OFA.MAX_LEVEL or 60

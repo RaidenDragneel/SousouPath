@@ -253,11 +253,11 @@ end
 -- layout: columns {x, width}
 local ROUTE_LAYOUT = {
   heads = { { "STATUS", 10 }, { "QUEST", 98 }, { "QUEST GIVER", 304 }, { "LVL", 440 } },
-  status = { 10, 84 }, quest = { 98, 200 }, npc = { 304, 130 }, lvl = { 440, 62 }, btn = true,
+  status = { 10, 84 }, quest = { 98, 200 }, npc = { 304, 130 }, lvl = { 440, 40 }, btn = true,
 }
 local DONE_LAYOUT = {
   heads = { { "QUEST", 10 }, { "QUEST GIVER", 256 }, { "LVL", 402 }, { "ZONE", 466 } },
-  quest = { 10, 236 }, npc = { 256, 140 }, lvl = { 402, 56 }, zone = { 466, 96 },
+  quest = { 10, 236 }, npc = { 256, 140 }, lvl = { 402, 56 }, zone = { 466, 58 },
 }
 
 local STOPS_LAYOUT = {
@@ -269,7 +269,7 @@ local VERB = {
   turnin = { "Turn in", ST_COLOR.ready }, dungeon = { "Dungeon", { 1.00, 0.50, 0.25 } },
   bind = { "Inn", { 0.55, 0.80, 1.00 } }, hearth = { "Hearth", { 0.55, 0.80, 1.00 } },
   abandon = { "Abandon", { 0.60, 0.60, 0.60 } }, flight = { "Flight", { 0.55, 0.80, 1.00 } },
-  train = { "Trainer", { 0.55, 0.80, 1.00 } }, vendor = { "Merchant", { 0.55, 0.80, 1.00 } },
+  grind = { "Grind", { 0.95, 0.45, 0.40 } }, train = { "Trainer", { 0.55, 0.80, 1.00 } }, vendor = { "Merchant", { 0.55, 0.80, 1.00 } },
 }
 
 local function makeTable(p, layout)
@@ -319,6 +319,38 @@ local function makeTable(p, layout)
         GameTooltip:Hide()
       end)
     end
+    -- note on the quest (UI/Notes.lua): bright when there is one, yours framed in gold
+    row.note = CreateFrame("Button", nil, row)
+    row.note:SetSize(20, 20)
+    row.note.icon = row.note:CreateTexture(nil, "ARTWORK")
+    row.note.icon:SetPoint("TOPLEFT", 2, -2)
+    row.note.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    row.note.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    row.note.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.note.bg = solid(row.note, "BACKGROUND", { 0.133, 0.145, 0.204, 1 })
+    row.note.bg:SetAllPoints()
+    row.note.edge = {}
+    for i, pp in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 },
+      { "TOPLEFT", "BOTTOMLEFT", 1, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 1, nil } }) do
+      local t = solid(row.note, "BORDER", GOLD)
+      t:SetPoint(pp[1]); t:SetPoint(pp[2])
+      if pp[3] then t:SetWidth(pp[3]) end
+      if pp[4] then t:SetHeight(pp[4]) end
+      row.note.edge[i] = t
+    end
+    row.note:SetScript("OnClick", function(self) if row.q then OFA.Notes.Open(row.q) end end)
+    row.note:SetScript("OnEnter", function(self)
+      self.bg:SetColorTexture(0.20, 0.22, 0.31, 1)
+      if not row.q then return end
+      GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+      GameTooltip:AddLine(Tr("Notes"), GOLD[1], GOLD[2], GOLD[3])
+      local lines = OFA.Notes.TooltipLines(row.q.id)
+      for _, l in ipairs(lines) do GameTooltip:AddLine(l[1], l[2][1], l[2][2], l[2][3], true) end
+      GameTooltip:AddLine(Tr("Click: write a note for this quest"), 0.6, 0.6, 0.6)
+      GameTooltip:Show()
+    end)
+    row.note:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.133, 0.145, 0.204, 1); GameTooltip:Hide() end)
+    row.note:Hide()
     row:SetScript("OnEnter", function(self)
       if self.q then OFA.HintTip.Show(self, self.q, self.state, "ANCHOR_RIGHT") end
     end)
@@ -343,6 +375,22 @@ local function makeTable(p, layout)
   end)
 end
 
+-- the note button of a quest row: next to the Go button when there is one
+local function showNote(row, q)
+  local b = row.note
+  if not (q and q.id and OFA.Notes) then b:Hide(); return end
+  local mine, others = OFA.Community.Notes(q.id)
+  b:ClearAllPoints()
+  if row.btn and row.btn:IsShown() then b:SetPoint("RIGHT", row.btn, "LEFT", -6, 0) else b:SetPoint("TOPRIGHT", -12, -5) end
+  local any = mine or #others > 0
+  if b.icon.SetDesaturated then b.icon:SetDesaturated(not any) end
+  b.icon:SetAlpha(any and 1 or 0.35)
+  for _, t in ipairs(b.edge) do
+    if mine then t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1) else t:SetColorTexture(0.24, 0.26, 0.36, 1) end
+  end
+  b:Show()
+end
+
 local function fillRow(row, item, ctx, done)
   if item.head then
     row.q = nil
@@ -352,6 +400,7 @@ local function fillRow(row, item, ctx, done)
     if row.zone then row.zone:SetText("") end
     row.accent:Hide()
     if row.btn then row.btn:Hide(); row.btn.step = nil end
+    row.note:Hide()
     row.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.10)
     return
   end
@@ -378,6 +427,7 @@ local function fillRow(row, item, ctx, done)
   if row.btn then
     if r.target then row.btn:Show(); row.btn.step = r.target else row.btn:Hide(); row.btn.step = nil end
   end
+  showNote(row, r.q)
   if item.first then
     row.bg:SetColorTexture(c[1], c[2], c[3], 0.12)
   else
@@ -395,6 +445,7 @@ local function fillStopRow(row, item, ctx)
     row.accent:Hide()
     row.btn:Show()
     row.btn.step = { z = st.z, x = st.x, y = st.y }
+    row.note:Hide()
     row.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], item.first and 0.20 or 0.10)
     return
   end
@@ -450,6 +501,9 @@ local function fillStopRow(row, item, ctx)
   elseif s.kind == "flight" then
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
     sub = Tr("the route flies from here later")
+  elseif s.kind == "grind" then
+    detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
+    sub = s.name
   elseif s.kind == "train" then
     detail = s.who and (GOLDHEX .. s.who .. OFF) or ""
     sub = Tr("new spells are waiting")
@@ -459,6 +513,7 @@ local function fillStopRow(row, item, ctx)
   end
   row.npc:SetText(detail)
   row.sub:SetText(sub)
+  showNote(row, q)
   row.bg:SetColorTexture(1, 1, 1, item.alt and 0.035 or 0)
 end
 
@@ -1010,6 +1065,18 @@ function W.Create()
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   foot:SetPoint("BOTTOMLEFT", 14, 10)
   foot:SetText("SousouPath v" .. (OFA.VERSION or "?") .. "  |  data: Questie (Forever)  |  /sp")
+  -- share your quest facts (UI/Share.lua), and how many players the data comes from
+  local share = button(win, Tr("Share data"), 110, 20, function() if OFA.Share then OFA.Share.Show() end end)
+  share.bg:SetColorTexture(0.45, 0.08, 0.08, 1)
+  share:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.45, 0.08, 0.08, 1) end)
+  share:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.60, 0.12, 0.12, 1) end)
+  share:SetPoint("BOTTOMRIGHT", -14, 6)
+  local players = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  players:SetPoint("RIGHT", share, "LEFT", -8, 0)
+  win.sharePlayers = players
+  local function count() players:SetText(string.format(Tr("Community data: %d players"), OFA.Share and OFA.Share.Players() or 0)) end
+  count()
+  win:HookScript("OnShow", count)
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWindow") end
   win:Hide()
   return win

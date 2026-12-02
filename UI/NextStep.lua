@@ -41,6 +41,8 @@ function UI.StepParts(s)
     p.action, p.quest = Tr("Use your Hearthstone"), s.inn and (Tr("back to ") .. s.inn) or ""
   elseif s.kind == "flight" then
     p.action, p.quest, p.npc = Tr("Unlock the flight point"), "", s.who
+  elseif s.kind == "grind" then
+    p.action, p.quest, p.npc = s.name, "", s.who
   elseif s.kind == "train" then
     p.action, p.quest, p.npc = Tr("Train your new spells"), "", s.who
   elseif s.kind == "vendor" then
@@ -461,6 +463,7 @@ local function arrowGoalFor(it, ctx, pos)
   end
   if it.kind == "bind" then return { z = it.z, x = it.x, y = it.y, text = Tr("Set your Hearthstone: ") .. (it.inn or "inn") } end
   if it.kind == "flight" then return { z = it.z, x = it.x, y = it.y, text = Tr("Flight point: ") .. (it.who or Tr("flight master")) } end
+  if it.kind == "grind" then return { z = it.z, x = it.x, y = it.y, text = Tr("Grind: ") .. (it.who or "") } end
   if it.kind == "train" then return { z = it.z, x = it.x, y = it.y, text = Tr("Class trainer: ") .. (it.who or "") } end
   if it.kind == "vendor" then return { z = it.z, x = it.x, y = it.y, text = Tr("Merchant: ") .. (it.who or "") } end
   if it.kind == "hearth" then                         -- no walking: use the stone (the button shows it)
@@ -585,6 +588,16 @@ function UI.Refresh()
         return string.format(Tr("%d yd %s"), best, OFA.Hints.Compass(pos, { z = q.oz, x = bp[1], y = bp[2] }))
       end
 
+      -- death skip (up to level 10): the graveyard where you come back is much closer to the stop than you are
+      if pos and here and stop.x and stop.class ~= "hearth" and stop.class ~= "abandon" then
+        local ds, _, walk = OFA.Router.DeathSkipFor(ctx.level or 1, pos, { z = stop.z, x = stop.x, y = stop.y })
+        if ds then
+          y = put(y, { icon = "kill", iconColor = { 0.75, 0.75, 0.80 }, size = 12,
+            text = Tr("Faster: die and release, you come back at the graveyard near the stop") .. Th.DIM .. " (" .. Tr("no penalty up to level 10") .. ")|r",
+            right = "~" .. hm(ds) .. Th.DIM .. " / " .. hm(walk) .. "|r", rightColor = Th.dim, hl = false,
+            target = { z = stop.z, x = stop.x, y = stop.y } })
+        end
+      end
       -- travel if the stop is in another zone: a single line
       if pos and not here and stop.class ~= "hearth" and stop.class ~= "abandon" then
         local j = OFA.Router.Journey(pos.z, stop.z)
@@ -668,6 +681,13 @@ function UI.Refresh()
             right = whereText(fmp), hl = false, target = fmp })
           y = put(y, { indent = 19, text = Tr("Unlock the flight point"), color = dimc, box = done, accent = isCurrent,
             sub = Tr("the route flies from here later"), target = fmp })
+        elseif it.kind == "grind" then
+          lastWho = nil
+          local np = { z = it.z, x = it.x, y = it.y }
+          y = put(y, { icon = "kill", iconColor = Th.npc, text = Tr("Kill ") .. Th.NPC .. (it.who or "") .. "|r", size = 13,
+            right = whereText(np), hl = false, target = np })
+          y = put(y, { indent = 19, text = it.name, color = dimc, box = done, accent = isCurrent,
+            sub = Tr("faster here than the trip to the next quests"), target = np })
         elseif it.kind == "train" or it.kind == "vendor" then
           lastWho = nil
           local np = { z = it.z, x = it.x, y = it.y }
@@ -754,6 +774,7 @@ function UI.Refresh()
             elseif it.kind == "turnin" and q then npc(q.f and q.f.n, q.F)
             elseif it.kind == "bind" then npc(it.inn, it)
             elseif it.kind == "flight" or it.kind == "train" or it.kind == "vendor" then npc(it.who, it)
+            elseif it.kind == "grind" and it.who and not mm[it.who] then mm[it.who] = true; keys[#keys + 1] = "m" .. it.who
             elseif it.kind == "objective" and q then
               for _, ob in ipairs(objectives(q, ctx)) do
                 if not ob.done and ob.t == "kill" and ob.text and not mm[ob.text] then mm[ob.text] = true; keys[#keys + 1] = "m" .. ob.text end

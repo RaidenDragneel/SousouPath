@@ -50,17 +50,18 @@ local function ask(key, text, yes, onYes)
 end
 
 -- leave the quest out of the route (like the Skip button, but saved) and plan again
-function A.Skip(q)
+function A.Skip(q, why)
+  if OFA.Recorder then pcall(OFA.Recorder.Missing, q.id, why) end
   SousouPathDB.ignored = SousouPathDB.ignored or {}
   SousouPathDB.ignored[q.id] = true
   OFA.Say(string.format(Tr("\"%s\" left out of the route (Options: \"Restore ignored quests and dungeons\" brings it back)"), q.name))
   OFA.RequestRecompute(0.2)
 end
 
-local function askSkip(q, why)
+local function askSkip(q, why, code)
   if asked[q.id] then return end
   asked[q.id] = true
-  ask("SKIP", string.format(why, q.s.n, q.name) .. "\n\n" .. Tr("Skip it?"), Tr("Skip"), function() A.Skip(q) end)
+  ask("SKIP", string.format(why, q.s.n, q.name) .. "\n\n" .. Tr("Skip it?"), Tr("Skip"), function() A.Skip(q, code) end)
 end
 
 -- every second: at the pickup spot, the giver is not there
@@ -79,7 +80,7 @@ function A.Tick(now)
   if nameplateOf(q.s.n) then waitQ = nil; return end
   if waitQ ~= q.id then waitQ, waitT = q.id, now; return end
   if now - waitT >= WAIT_SEC then
-    askSkip(q, Tr("%s is not here: \"%s\" is not offered now (he may appear only sometimes, or something is needed first)."))
+    askSkip(q, Tr("%s is not here: \"%s\" is not offered now (he may appear only sometimes, or something is needed first)."), "A")
   end
 end
 
@@ -100,7 +101,7 @@ function A.OnTalk(event)
   else
     return
   end
-  if not offered then askSkip(q, Tr("%s does not offer \"%s\" yet: something is needed first.")) end
+  if not offered then askSkip(q, Tr("%s does not offer \"%s\" yet: something is needed first."), "N") end
 end
 
 -- quests the route did not count on, unlocked now: a reputation tier, or a quest turned in outside the route

@@ -1274,6 +1274,207 @@ SousouPathDB.ignored = {}; SousouPathCharDB.route = nil; STATE.level = 3; STATE.
 FIRE('QUEST_LOG_UPDATE')
 """)
 
+run("learning from how you play: XP from mobs, pace on the route", """
+local OFA, L = SousouPath, SousouPath.Learn
+SousouPathCharDB.learn = nil
+assert(L.MobFactor() == nil, 'nothing learned yet')
+L.Apply(); assert(OFA.Router.MOB_XP_FACTOR == 0.8, 'default mob share')
+-- quest turn-ins (event before or after the XP) and kills: 40k quest XP, 20k from kills, 10k rested kills left out
+local t = 100
+for i = 1, 4 do
+  L.OnTurnIn(5000, t); L.OnXP(5000, t, false)          -- turn-in first
+  t = t + 60
+  L.OnXP(5000, t, false); L.OnTurnIn(5000, t)          -- XP first
+  t = t + 60
+  L.OnXP(5000, t, false)                               -- a few kills
+  t = t + 60
+end
+L.OnXP(10000, t, true)                                 -- rested: not counted
+local d = SousouPathCharDB.learn
+assert(math.abs(d.q - 40000) < 1 and math.abs(d.o - 20000) < 1, 'quest ' .. d.q .. ' / kills ' .. d.o)
+assert(math.abs(L.MobFactor() - 0.5) < 0.01, 'mob share 0.5: ' .. tostring(L.MobFactor()))
+L.Apply(); assert(math.abs(OFA.Router.MOB_XP_FACTOR - 0.5) < 0.01, 'the route builder uses it')
+-- pace: noted in a session, counted at the next login; used after two sessions
+local oldRF = OFA.Guide.RouteFactor
+OFA.Guide.RouteFactor = function() return 1.5 end
+L.NotePace(0); L.FoldPace(); assert(L.Pace() == nil, 'one session is not enough')
+L.NotePace(0); L.FoldPace(); assert(math.abs(L.Pace() - 1.5) < 0.01, 'pace learned: ' .. tostring(L.Pace()))
+OFA.Guide.RouteFactor = oldRF
+SousouPathCharDB.learn = nil; L.Apply()
+""")
+
+run("grind step and death skip line in the box", """
+local OFA, Rt = SousouPath, SousouPath.Route
+STATE.level = 5; STATE.mapID = 1429; STATE.x = 0.30; STATE.y = 0.85
+STATE.completed = {[783] = true}; STATE.log = {}; STATE.objectives = {}
+SousouPathDB.wizardDone = true
+local q = OFA.Data.quests[7]
+SousouPathCharDB.route = { v = 2, sig = Rt.Signature(), level = 5, toLevel = 6, hours = 1, added = {}, known = {}, steps = {
+  { 'grind', nil, 12, 40.0, 62.0, 5, 1, 300, 900, 'Kobold Vermin', 6 },
+  { 'pickup', 7, q.P.z, q.P.x, q.P.y, 6, 2, 600 },
+} }
+Rt.building = nil; OFA.Guide.snap = nil
+OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'grind', 'the step: grind')
+local t = OFA.UI.VisibleText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+assert(t:find('Kill Kobold Vermin') and t:find('Grind to level 6'), 'box: grind: ' .. t)
+assert(t:find('die and release'), 'box: death skip from the far south of Elwynn at level 5: ' .. t)
+STATE.level = 6; OFA.Recompute()
+assert(OFA.plan.steps[1].kind == 'pickup', 'level reached: grind done')
+SousouPathCharDB.route = nil; STATE.level = 3; STATE.x = 0.48; STATE.y = 0.42
+FIRE('QUEST_LOG_UPDATE')
+""")
+
+run("sharing with the other players: records, reports, corrections, messages", """
+local OFA, C, S, Rec = SousouPath, SousouPath.Community, SousouPath.Sync, SousouPath.Recorder
+SousouPathDB.contrib = nil; SousouPathDB.sync = nil; SousouPathDB.share = nil
+-- a report and back; bad ones refused
+local q = { [7] = { a = { 12, 48.2, 41.9 }, f = { 12, 48.9, 41.6 }, o = { { 12, 52.1, 40.0 }, { 12, 55, 38 } }, l = 5 }, [33] = { m = 'A', l = 7 } }
+local txt = C.Encode(q)
+local back = C.Decode(txt)
+assert(back and back[7].a[2] == 48.2 and #back[7].o == 2 and back[33].m == 'A', 'report round trip: ' .. txt)
+assert(C.Decode('7:a12,48.2,41.9;x1') == nil and C.Decode('7:a12,148,41') == nil and C.Decode('os.exit()') == nil, 'bad reports refused')
+-- corrections: one other player alone changes nothing, two who agree do; yours wins
+local Q = OFA.Data.quests[7]
+local sx, sy = Q.s.x, Q.s.y
+C.Apply(nil, { { [7] = { a = { Q.s.z, sx + 10, sy } } } })
+assert(Q.s.x == sx, 'one player: no correction')
+C.Apply(nil, { { [7] = { a = { Q.s.z, sx + 10, sy } } }, { [7] = { a = { Q.s.z, sx + 10.6, sy + 0.4 } } } })
+assert(math.abs(Q.s.x - (sx + 10.3)) < 0.01, 'two players agree: giver moved')
+C.Apply({ [7] = { a = { Q.s.z, sx - 5, sy } } }, { { [7] = { a = { Q.s.z, sx + 10, sy } } }, { [7] = { a = { Q.s.z, sx + 10, sy } } } })
+assert(Q.s.x == sx - 5, 'your own record wins')
+C.Apply(nil, {})
+assert(Q.s.x == sx and Q.s.y == sy, 'corrections undone when worked out again')
+-- a quest not offered: two players, none got it
+C.Apply(nil, { { [33] = { m = 'A' } }, { [33] = { m = 'N' } } })
+assert(OFA.Data.quests[33].communityMissing, 'two players: not offered')
+C.Apply(nil, { { [33] = { m = 'A' } }, { [33] = { m = 'N' } }, { [33] = { a = { 12, 1, 1 } } } })
+assert(not OFA.Data.quests[33].communityMissing, 'someone got it: kept')
+C.Apply(nil, {})
+-- the recorder: accepting a quest keeps where you are
+STATE.mapID = 1429; STATE.x = 0.482; STATE.y = 0.419
+FIRE('QUEST_ACCEPTED', 1, 7)
+local c = SousouPathDB.contrib
+assert(c and c.id and #c.id == 8 and c.q[7] and c.q[7].a[2] == 48.2, 'accepted: where you are')
+assert(c.v >= 1, 'version moves on')
+SousouPathDB.share = false; FIRE('QUEST_ACCEPTED', 1, 33); assert(not c.q[33], 'sharing off: nothing recorded'); SousouPathDB.share = nil
+-- messages
+local sent = {}
+C_ChatInfo = { SendAddonMessage = function(p, m, ch, to) sent[#sent + 1] = { m, ch, to } end, RegisterAddonMessagePrefix = function() end }
+local function pump(n) for i = 1, n or 50 do S.Pump() end end
+-- a report arriving in parts, out of order
+S.Status()
+local rep = C.Encode({ [7] = { a = { 12, 60, 60 } }, [10] = { f = { 12, 30, 30 } } })
+local p1, p2 = rep:sub(1, 10), rep:sub(11)
+S.OnMessage('SousouPath', 'R:abc123:3:2:2:' .. p2, 'WHISPER', 'Bob')
+assert(not SousouPathDB.sync.reports.abc123, 'half a report: not yet')
+S.OnMessage('SousouPath', 'R:abc123:3:1:2:' .. p1, 'WHISPER', 'Bob')
+assert(SousouPathDB.sync.reports.abc123 and SousouPathDB.sync.reports.abc123.v == 3, 'whole report kept')
+S.OnMessage('SousouPath', 'R:bad999:1:1:1:7:zz;;', 'WHISPER', 'Bob')
+assert(not SousouPathDB.sync.reports.bad999, 'invalid report dropped')
+-- index: asks for the reports it lacks or holds older
+sent = {}
+S.OnMessage('SousouPath', 'I:abc123.3,new777.2,abc124.1', 'WHISPER', 'Bob')
+pump()
+local asked = {}
+for _, m in ipairs(sent) do if m[1]:sub(1, 2) == 'G:' then asked[m[1]:sub(3)] = true end end
+assert(asked.new777 and asked.abc124 and not asked.abc123, 'asks only for what it lacks')
+-- a request: the report goes back in parts
+sent = {}
+S.OnMessage('SousouPath', 'G:abc123', 'WHISPER', 'Bob')
+pump()
+assert(#sent >= 1 and sent[1][1]:find('^R:abc123:3:1:') and sent[1][3] == 'Bob', 'report sent back')
+-- hello: answered, contact kept, summary sent
+sent = {}
+S.OnMessage('SousouPath', 'H:1.0.12', 'WHISPER', 'Carol')
+pump()
+assert(SousouPathDB.sync.contacts.Carol, 'contact kept')
+local kinds = {}
+for _, m in ipairs(sent) do kinds[m[1]:sub(1, 1)] = true end
+assert(kinds.W and kinds.S, 'welcome and summary sent')
+-- names from contacts: one hello every 20 seconds, never twice
+sent = {}
+S.OnMessage('SousouPath', 'A:Dave,Erin', 'WHISPER', 'Carol')
+S.Tick(10000); S.Tick(10001); S.Tick(10005)
+local hellos = 0
+for _, m in ipairs(sent) do if m[1]:sub(1, 2) == 'H:' and m[2] == 'WHISPER' then hellos = hellos + 1 end end
+assert(hellos == 1, 'one hello at a time: ' .. hellos)
+-- nothing goes out in combat
+sent = {}
+S.Send('S:1:1', 'WHISPER', 'Zed')
+local oldC = UnitAffectingCombat
+UnitAffectingCombat = function() return true end
+pump(); assert(#sent == 0, 'nothing in combat')
+UnitAffectingCombat = oldC
+pump(); assert(#sent == 1, 'sent after combat')
+C_ChatInfo = nil
+SousouPathDB.contrib = nil; SousouPathDB.sync = nil
+""")
+
+run("share data: export, import, community count, reminder with a link", """
+local OFA, SH = SousouPath, SousouPath.Share
+SousouPathDB.contrib = nil; SousouPathDB.sync = nil; SousouPathDB.share = nil; SousouPathDB.shareRemind = nil
+STATE.mapID = 1429; STATE.x = 0.482; STATE.y = 0.419
+for i, id in ipairs({ 7, 33, 15, 18, 21, 46, 47, 52, 54, 60, 61, 62, 83, 85, 86, 87 }) do
+  if OFA.Data.quests[id] then FIRE('QUEST_ACCEPTED', 1, id) end
+end
+local c = SousouPathDB.contrib
+local txt = SH.Export()
+assert(txt:find('^SP1:' .. c.id .. ':%d+:'), 'export: ' .. txt:sub(1, 40))
+-- what the text holds, the community count
+local st = SH.Stats()
+assert(st.quests >= 15 and st.givers == st.quests, 'stats: ' .. st.quests .. ' / ' .. st.givers)
+SousouPathDB.sync = { reports = { zzzz9999 = { v = 1, d = '7:a12,1,1', at = 1 } } }
+assert(SH.Players() == 2, 'community: you and one more: ' .. SH.Players())
+-- the reminder: once, with the link; not again the same day; the link opens the window
+PRINTED()
+assert(SH.NewFacts() >= 15, 'new facts: ' .. SH.NewFacts())
+assert(SH.Remind(), 'reminder shown')
+local p = table.concat(PRINTED(), ' ')
+assert(p:find('Haddon:sousoupath:share', 1, true), 'link in the chat: ' .. p)
+assert(not SH.Remind(), 'not twice')
+assert(SH.OnLink('addon:sousoupath:share'), 'our link')
+assert(not SH.OnLink('item:1234'), 'other links: the game')
+assert(SousouPathShare and SousouPathShare:IsShown(), 'link opens the window')
+assert(SH.NewFacts() > 0, 'opening the window is not sharing')
+SH.Shared()
+assert(SH.NewFacts() == 0, 'I shared this: nothing new')
+SousouPathShare:Hide()
+SousouPathDB.contrib = nil; SousouPathDB.sync = nil
+""")
+
+run("quest notes: written, cleaned, shared, shown", """
+local OFA, C, Rec, N = SousouPath, SousouPath.Community, SousouPath.Recorder, SousouPath.Notes
+SousouPathDB.contrib = nil; SousouPathDB.sync = nil
+local Q = OFA.Data.quests[7]
+assert(Rec.SetNote(7, '  the giver |cffff0000walks|r around\\n the camp  '), 'note saved')
+local mine = C.Notes(7)
+assert(mine == 'the giver walks around the camp', 'cleaned: [' .. tostring(mine) .. ']')
+local v = SousouPathDB.contrib.v
+Rec.SetNote(7, 'the giver walks around the camp'); assert(SousouPathDB.contrib.v == v, 'same note: nothing new')
+assert(#C.CleanNote(string.rep('x', 300)) == C.MAX_NOTE, 'note cut')
+-- in the report and back, with letters outside ASCII
+Rec.SetNote(33, 'dietro la tenda, è facile; ok/no~')
+local back = C.Decode(C.Encode(SousouPathDB.contrib.q))
+assert(back[7].n == 'the giver walks around the camp' and back[33].n == 'dietro la tenda, è facile; ok/no~', 'notes round trip')
+assert(C.Decode('7:nab-zz') == nil and C.Decode('7:n-4') == nil, 'bad notes refused')
+-- the other players' notes: kept once each, shown in the tooltip
+C.Apply(nil, { { [7] = { n = 'Kill the boars first' } }, { [7] = { n = 'kill the boars FIRST' } }, { [7] = { n = 'Loot the crate' } } })
+local _, others = C.Notes(7)
+assert(#others == 2, 'others: ' .. #others)
+local lines = N.TooltipLines(7)
+assert(#lines == 3 and lines[1][1]:find('walks', 1, true), 'tooltip lines')
+-- the editor
+N.Open(Q)
+assert(SousouPathNote:IsShown(), 'editor open')
+SousouPathNote.edit:SetText('')
+N.Save()
+assert(C.Notes(7) == nil and not SousouPathNote:IsShown(), 'emptied: note removed')
+assert(SousouPath.Share.Stats().notes == 1, 'share stats count notes')
+C.Apply(nil, {})
+SousouPathDB.contrib = nil; SousouPathDB.sync = nil
+""")
+
 run("quest log full with quests outside the route: the route plans again", """
 local OFA, Rt = SousouPath, SousouPath.Route
 local q = OFA.Data.quests[7]

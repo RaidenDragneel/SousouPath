@@ -19,6 +19,10 @@ function T.Render()
   local r, g, b = P.DiffColor(ql, ctx.level, ctx.greenRange)
   local sc = STATE_COLOR[state] or STATE_COLOR.todo
   GameTooltip:AddDoubleLine(P.Tag(q, ctx.level, ql) .. " " .. q.name, STATE_LABEL[state] or "", r, g, b, sc[1], sc[2], sc[3])
+  -- notes on the quest: yours and the other players' (UI/Notes.lua)
+  if OFA.Notes and q.id then
+    for _, l in ipairs(OFA.Notes.TooltipLines(q.id)) do GameTooltip:AddLine(l[1], l[2][1], l[2][2], l[2][3], true) end
+  end
   if IsShiftKeyDown and IsShiftKeyDown() then
     for _, l in ipairs(OFA.Hints.Lines(q, state, ctx)) do
       local c = TONE[l.tone] or TONE.info

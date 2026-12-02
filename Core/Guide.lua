@@ -18,7 +18,7 @@ function G.ItemDone(it, ctx)
     return ctx.completed[id] or (a and a.complete) or false
   end
   if it.kind == "turnin" then return ctx.completed[id] and true or false end
-  if it.kind == "bind" or it.kind == "hearth" or it.kind == "flight" or it.kind == "train" or it.kind == "vendor" then return it.done and true or false end
+  if it.kind == "bind" or it.kind == "hearth" or it.kind == "flight" or it.kind == "train" or it.kind == "vendor" or it.kind == "grind" then return it.done and true or false end
   if it.kind == "abandon" then return not ctx.active[id] end
   if it.kind == "dungeon" then
     for _, qid in ipairs(it.quests or {}) do
@@ -266,7 +266,8 @@ function G.TimeToLevel(plan, ctx, target, now)
   routeSecs = routeSecs or (plan and plan.levelAt and plan.levelAt[target])
   if not routeSecs and plan and target == ctx.level + 1 and OFA.Router.TimeToXP then routeSecs = OFA.Router.TimeToXP(plan, need) end
   if routeSecs and routeSecs > 0 then
-    local f = plan.fromRoute and G.RouteFactor(now)
+    -- your pace: this session's once measured, else the one learned in the past sessions
+    local f = plan.fromRoute and (G.RouteFactor(now) or (OFA.Learn and OFA.Learn.Pace()))
     local secs = routeSecs * (f or 1)
     return secs, need / secs * 3600, not f
   end

@@ -210,6 +210,7 @@ function OFA.BuildContext()
     end
   end
   ctx.active, ctx.xpOverride, ctx.unknown = GetActive()
+  if OFA.Recorder and SousouPathDB.share ~= false then pcall(OFA.Recorder.ScanLog, ctx.active) end
   ctx.dropped = OFA.Route and OFA.Route.Dropped(ctx) or nil
   ctx.rep, ctx.items = OFA.ReadReputation(), OFA.ReadMaterials()
   -- quest log slots: the limit of the game and how many are taken (quests outside the database count too)
@@ -324,7 +325,12 @@ function OFA.OnXP()
   local xp, mx, lvl = UnitXP("player") or 0, UnitXPMax("player") or 0, UnitLevel("player") or 1
   if lastXP then
     local gained = (lvl > lastLvl) and ((lastMax - lastXP) + xp) or (xp - lastXP)
-    if gained > 0 then OFA.Guide.AddXP(GetTime and GetTime() or 0, gained) end
+    if gained > 0 then
+      local now = GetTime and GetTime() or 0
+      OFA.Guide.AddXP(now, gained)
+      local rested = GetXPExhaustion and GetXPExhaustion()
+      if OFA.Learn then OFA.Learn.OnXP(gained, now, type(rested) == "number" and rested > 0) end
+    end
   end
   lastXP, lastMax, lastLvl = xp, mx, lvl
 end
@@ -384,6 +390,21 @@ handlers.marks = function(arg)
   if arg == "on" then on = true elseif arg == "off" then on = false else on = SousouPathDB.marks == false end
   if OFA.Marks then OFA.Marks.Toggle(on) else SousouPathDB.marks = on end
   say(Tr("markers over the NPCs and mobs of the step: ") .. (on and Tr("on") or Tr("off")))
+end
+
+handlers.share = function(arg)
+  arg = (arg or ""):lower()
+  if arg == "on" or arg == "off" then SousouPathDB.share = (arg == "on") end
+  if arg == "remind off" or arg == "remind on" then
+    SousouPathDB.shareRemind = (arg == "remind on")
+    say(Tr("share reminder: ") .. (SousouPathDB.shareRemind and Tr("on") or Tr("off")))
+    return
+  end
+  if arg == "" and OFA.Share then OFA.Share.Show() end
+  local nc, nr, na = 0, 0, 0
+  if OFA.Sync then nc, nr, na = OFA.Sync.Status() end
+  say(string.format(Tr("sharing with the other players: %s (%d contacts, %d reports, %d corrections in use)"),
+    SousouPathDB.share ~= false and Tr("on") or Tr("off"), nc, nr, na))
 end
 
 handlers.dungeons = function(arg)
@@ -495,6 +516,11 @@ handlers.debug = function()
     n, OFA.plan and #OFA.plan.steps or 0, OFA.planMs or 0, OFA.ctx and OFA.ctx.unknown or 0))
   say(string.format(Tr("route recomputes: %d | light refreshes: %d"), OFA.recomputes or 0, OFA.lightRefreshes or 0))
   if OFA.lastError then say(Tr("last error: ") .. tostring(OFA.lastError)) end
+  if OFA.Learn then
+    local d = SousouPathCharDB and SousouPathCharDB.learn or {}
+    say(string.format("learned: mob XP %.2f of quest XP (%d quest XP seen), pace on the route %s",
+      OFA.Router.MOB_XP_FACTOR or 0, math.floor(d.q or 0), OFA.Learn.Pace() and string.format("%.2f", OFA.Learn.Pace()) or "-"))
+  end
   if OFA.ctx then
     say(string.format(Tr("level %d, route: %s, zones: %s, completed: %d, in log: %d"),
       OFA.ctx.level, OFA.ctx.profile.name, describeZones(), U.count(OFA.ctx.completed), U.count(OFA.ctx.active)))
@@ -591,6 +617,7 @@ end
 
 local function help()
   say(Tr("commands: /sp (window) [show|hide (box)|config|plan|skip|unskip|replan|where|debug|lock|wizard|menu|minimap|pins|marks|lang]"))
+  say(Tr("  /sp share (share data)   /sp share on|off   /sp share remind on|off"))
   say(Tr("  /sp dungeons [on|off]   /sp zone <names>   /sp zones"))
   say(Tr("  /sp elite [on|off]   /sp dungeon [ignore]   /sp arrow reset   /sp style A|B|C   /sp reset"))
 end

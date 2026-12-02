@@ -80,9 +80,11 @@ function E.Apply(steps, opts)
       if not go and lvl >= trained + FORCE_LEVELS and (r[3] ~= lastZone or k - lastTry >= 8) then
         lastTry = k
         local cap = lvl >= trained + FORCE_LEVELS + 2 and math.huge or FORCE_SEC   -- 6 levels behind: go anyway
+        local cont = OFA.Zones[r[3]] and OFA.Zones[r[3]].cont
         for _, c in ipairs(trainers) do
-          local e = math.max(0, detour(c))
-          if e <= cap and (not extra or e < extra) then tr, extra, go = c, e, true end
+          -- on your continent only (a boat to train is never worth it: the next city on your way will do)
+          local e = (OFA.Zones[c.z] and OFA.Zones[c.z].cont == cont) and math.max(0, detour(c)) or math.huge
+          if e < math.huge and e <= cap and (not extra or e < extra) then tr, extra, go = c, e, true end
         end
       end
       if go then
@@ -97,9 +99,11 @@ function E.Apply(steps, opts)
     end
     lastZone = r[3]
     -- merchant: about once an hour, where the route passes by (a bit further when it is long overdue)
-    if #merchants > 0 and t - lastVendor >= VENDOR_EVERY and not didTrain then
+    -- small bags at the start: more often (30 minutes below level 10, 50 below 20, then 75)
+    local every = lvl < 10 and 1800 or (lvl < 20 and 3000 or VENDOR_EVERY)
+    if #merchants > 0 and t - lastVendor >= every and not didTrain then
       local m, d = nearest(merchants, here)
-      if m and (d <= NEAR_YD or (t - lastVendor >= VENDOR_LATE and d <= LATE_YD)) then
+      if m and (d <= NEAR_YD or (t - lastVendor >= every + VENDOR_LATE - VENDOR_EVERY and d <= LATE_YD)) then
         local extra = math.max(0, detour(m)) + VENDOR_SEC
         shift, added = shift + extra, added + extra
         out[#out + 1] = { "vendor", nil, m.z, m.x, m.y, lvl, r[7], math.floor(t + R.travel(here, m) + VENDOR_SEC + 0.5), nil, m.name }

@@ -21,6 +21,10 @@ R.SOLO_ELITE = 4                       -- levels above an elite to beat it alone
 R.MOB_XP_FACTOR = 0.8
 -- a bundle in another zone must yield at least 1/STAY times the current zone's best to make you leave
 R.STAY = 0.45
+-- zones with the most XP left that may start a group of quests (plus yours); nil: all
+R.FOCUS = 3
+-- a bundle on the other continent must yield at least 1/CONT_STAY times the best on yours
+R.CONT_STAY = 0.5
 -- what a quest whose turn-in is in another zone is worth NOW (the XP arrives when you turn it in)
 R.DEFER_CREDIT = 0.6
 -- weight of the destination zone's richness: min(MAX, BASE + STEP * quests available there)
@@ -138,10 +142,34 @@ local function zoneJump(az, bz)
 end
 R.zoneJump = zoneJump
 
+-- Death skip (up to level 10, no resurrection sickness yet): die and come back at the spirit healer nearest to
+-- where you died, then walk on from there. Worth it when that graveyard is much closer to where you are going.
+R.DEATH_MAX_LEVEL, R.DEATH_SEC = 10, 40
+function R.NearestGraveyard(p)
+  local best, bd
+  for _, g in ipairs((OFA.Graveyards and OFA.Graveyards[p.z]) or {}) do
+    local d = U.dist(p.x, p.y, g[1], g[2])
+    if not bd or d < bd then best, bd = g, d end
+  end
+  return best
+end
+local function deathSkip(a, b)          -- seconds, graveyard (same zone only)
+  if curLevel > R.DEATH_MAX_LEVEL or a.z ~= b.z then return nil end
+  local g = R.NearestGraveyard(a)
+  if not g then return nil end
+  return R.DEATH_SEC + U.dist(g[1], g[2], b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul), g
+end
+R.deathSkip = deathSkip
+
 local function travel(a, b)
   if not a or not b then return 0 end
   if a.z == b.z then
-    return U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul)
+    local t = U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul)
+    if curLevel <= R.DEATH_MAX_LEVEL and t > R.DEATH_SEC then
+      local d = deathSkip(a, b)
+      if d and d < t then t = d end
+    end
+    return t
   end
   local t = zoneJump(a.z, b.z) / speedMul
   local tp = R.Teleport(a.z, b.z)
@@ -149,6 +177,18 @@ local function travel(a, b)
   return t
 end
 R.travel = travel
+
+-- the death skip for a character (the box): seconds and the graveyard, if it beats walking from a to b
+function R.DeathSkipFor(level, a, b)
+  if not (a and b) or level > R.DEATH_MAX_LEVEL or a.z ~= b.z then return nil end
+  local sl, ss = curLevel, speedMul
+  R.SetLevel(level)
+  local walk = U.dist(a.x, a.y, b.x, b.y) * ydPerUnit(a.z) / (SPEED * speedMul)
+  local t, g = deathSkip(a, b)
+  curLevel, speedMul = sl, ss
+  if t and t < walk - 20 then return t, g, walk end
+  return nil
+end
 
 -- the same for a character (the box): does not change the planner's state
 function R.TeleportFor(ctx, az, bz)
@@ -200,6 +240,9 @@ end
 ---------------------------------------------------------------- data preparation
 local prepared = false
 R.NOT_LEVELING = { [60860] = true, [60870] = true }   -- "Your Reward has Arrived!", "A Special Gift"
+
+-- the data changed (community corrections, Core/Community.lua): prepare again at the next use
+function R.Reprepare() prepared = false end
 
 function R.Prepare()
   if prepared then return end
@@ -298,6 +341,28 @@ function R.Prepare()
     R.all[#R.all + 1] = q
   end
   table.sort(R.all, function(a, b) return a.id < b.id end)
+  -- class quests of the same class and level from another quest giver (the same training, another city)
+  local byClass = {}
+  for _, q in ipairs(R.all) do
+    if q.classes and not q.pre and not q.preAll and q.s and q.lvl then
+      local k = q.classes .. ":" .. q.lvl
+      byClass[k] = byClass[k] or {}
+      byClass[k][#byClass[k] + 1] = q
+    end
+  end
+  for _, q in ipairs(R.all) do
+    q.classAlt = nil
+    if q.classes and not q.pre and not q.preAll and q.s and q.lvl then
+      for d = -1, 1 do
+        for _, a in ipairs(byClass[q.classes .. ":" .. (q.lvl + d)] or {}) do
+          if a ~= q and a.s.n ~= q.s.n and (a.races or 0) == (q.races or 0) and a.fac == q.fac then
+            q.classAlt = q.classAlt or {}
+            q.classAlt[#q.classAlt + 1] = a
+          end
+        end
+      end
+    end
+  end
 end
 
 ---------------------------------------------------------------- eligibility
@@ -336,6 +401,7 @@ function R.eligible(q, ctx, sim, opts)
   if not q.P then return false end
   if q.s and q.s.item and not q.s.drop then return false end    -- started by an item: only with a known source
   if q.event then return false end                               -- world PvP / event quest (Prepare)
+  if q.communityMissing then return false end                    -- not offered, say the players (Community)
   if (q.min or 1) > lvl then return false end
   if q.maxl and lvl > q.maxl then return false end
   local ql = q.lvl
@@ -405,6 +471,15 @@ function R.eligible(q, ctx, sim, opts)
     if not (selected or chained or dungeonOk or classOk or hubOk) then return false end
     -- objectives and turn-in in your zones too (not a trip to a zone you did not choose, e.g. Winterspring > Felwood)
     if not (dungeonOk or classOk) and not R.ZonesOk(q, ctx) then return false end
+    -- a class quest outside your zones when the same class has one for that level inside them (e.g. the warriors'
+    -- level 10 quests: Bartleby in Stormwind or Vejrek in Ironforge / Dun Morogh): the one on your way
+    if classOk and not dungeonOk and q.classAlt and not R.ZonesOk(q, ctx) then
+      for _, a in ipairs(q.classAlt) do
+        if not sim.completed[a.id] and R.ZonesOk(a, ctx) and (not a.P or ctx.zones[a.P.z] or (OFA.Zones[a.P.z] and OFA.Zones[a.P.z].hub)) then
+          return false
+        end
+      end
+    end
   end
   return true
 end
@@ -894,6 +969,40 @@ function R.NearZones(ctx)
   return near
 end
 
+-- Grinding: XP of one mob of level m for a player of level p (the game's formula, near your level), and the time a
+-- kill takes with the rest (the pace learned while playing scales it like everything else).
+R.GRIND_KILL_SEC = 40
+R.GRIND_MAX_SEC = 900                  -- a gap of at most 15 minutes of killing ...
+R.GRIND_GAP = 0.35                     -- ... and at most this share of the level
+local function zeroDiff(p)
+  if p <= 7 then return 5 elseif p <= 9 then return 6 elseif p <= 11 then return 7 elseif p <= 15 then return 8
+  elseif p <= 19 then return 9 elseif p <= 29 then return 11 elseif p <= 39 then return 12 elseif p <= 44 then return 13
+  elseif p <= 49 then return 14 elseif p <= 54 then return 15 end
+  return 16
+end
+function R.MobXP(p, m)
+  local base = p * 5 + 45
+  if m >= p then return base * (1 + 0.05 * math.min(m - p, 4)) end
+  return math.max(0, base * (1 - (p - m) / zeroDiff(p)))
+end
+-- the mobs to grind near you: the kill objectives of quests of about your level in your zone (the nearest spot)
+local function grindSpot(sim)
+  if not sim.pos then return nil end
+  local best, bd
+  for _, q in ipairs(R.all) do
+    if q.oz == sim.pos.z and not q.inst and not q.eliteLvl and q.lvl and q.lvl >= sim.lvl - 2 and q.lvl <= sim.lvl + 1 then
+      for _, o in ipairs(q.o or {}) do
+        if o.t == "kill" and o.c and o.name then
+          local d = pdist(sim.pos, { z = q.oz, x = o.c[1], y = o.c[2] })
+          if not bd or d < bd then best, bd = { z = q.oz, x = o.c[1], y = o.c[2], mob = o.name, lvl = q.lvl }, d end
+        end
+      end
+    end
+  end
+  return best, bd
+end
+R.grindSpot = grindSpot
+
 function R.Plan(ctx, maxSteps)
   R.Prepare()
   if ctx.level >= (OFA.MAX_LEVEL or 60) then
@@ -1035,6 +1144,29 @@ function R.Plan(ctx, maxSteps)
       local crumb = c.state == "avail" and isBreadcrumb(c.q) and not OFA.Followups[c.q.id]
       if c.ok and not crumb and not c.extra then seeds[#seeds + 1] = c end
     end
+    -- Focus: only the R.FOCUS zones with the most XP still to do (plus the one you are in) start a group of quests.
+    -- With many zones of the same levels chosen, the route otherwise hops between them for a quest or two each.
+    if R.FOCUS and #seeds > 0 then
+      local zx = {}
+      for _, c in ipairs(seeds) do
+        local h = homeOf(c)
+        local Z = h and OFA.Zones[h]
+        if h and not (Z and Z.hub) and not c.q.inst and not c.q.classes then zx[h] = (zx[h] or 0) + (c.q.xp or c.val or 0) end
+      end
+      local order = {}
+      for h in pairs(zx) do order[#order + 1] = h end
+      table.sort(order, function(a, b) if zx[a] ~= zx[b] then return zx[a] > zx[b] end return a < b end)
+      local keep = {}
+      for i = 1, math.min(R.FOCUS, #order) do keep[order[i]] = true end
+      if sim.zone then keep[sim.zone] = true end
+      local f = {}
+      for _, c in ipairs(seeds) do
+        local h = homeOf(c)
+        local Z = h and OFA.Zones[h]
+        if not h or keep[h] or (Z and Z.hub) or c.q.inst or c.q.classes or c.state ~= "avail" then f[#f + 1] = c end
+      end
+      if #f > 0 then seeds = f end
+    end
     if #seeds == 0 then
       for _, c in ipairs(cands) do if not c.extra then seeds[#seeds + 1] = c end end
       if #seeds == 0 then seeds = cands end
@@ -1084,6 +1216,10 @@ function R.Plan(ctx, maxSteps)
     end
     local bestE, bestBatch, bestScore, bestHome, inE, inBatch, inScore
     local locE, locBatch, locScore, locHome
+    -- the best bundle on the continent you are on (a trip to the other continent and back costs a lot of time)
+    local function contOf(z) local Z = z and OFA.Zones[z]; return Z and Z.cont end
+    local myCont = sim.pos and contOf(sim.pos.z)
+    local ctE, ctBatch, ctScore, ctHome
     R.logStart = sim.log
     for _, seed in ipairs(list) do
       U.Yield()
@@ -1097,6 +1233,8 @@ function R.Plan(ctx, maxSteps)
       end
       if not bestScore or sc > bestScore then bestE, bestBatch, bestScore, bestHome = e, batch, sc, home end
       if here and home == here and (not inScore or sc > inScore) then inE, inBatch, inScore = e, batch, sc end
+      local f0 = e.seq and e.seq[1]
+      if myCont and f0 and contOf(f0.pt.z) == myCont and (not ctScore or sc > ctScore) then ctE, ctBatch, ctScore, ctHome = e, batch, sc, home end
       local first = e.seq and e.seq[1]
       local isLocal = sim.pos and first and first.pt.z == sim.pos.z and pdist(sim.pos, first.pt) <= LOCAL_YD
       if isLocal and (not locScore or sc > locScore) then locE, locBatch, locScore, locHome = e, batch, sc, home end
@@ -1108,13 +1246,43 @@ function R.Plan(ctx, maxSteps)
       end
     end
     if inScore and bestScore and inScore >= R.STAY * bestScore then bestE, bestBatch, bestScore, bestHome = inE, inBatch, inScore, here end
+    -- stay on your continent unless the other one is much better (R.CONT_STAY)
+    if ctScore and bestE and bestE ~= ctE then
+      local f = bestE.seq and bestE.seq[1]
+      if f and contOf(f.pt.z) ~= myCont and ctScore >= R.CONT_STAY * bestScore then bestE, bestBatch, bestScore, bestHome = ctE, ctBatch, ctScore, ctHome end
+    end
     -- clear the area: if the chosen bundle starts far away and a bundle starting near you yields enough, do that first
     if locScore and bestE and bestE ~= locE then
       local f = bestE.seq and bestE.seq[1]
       local far = f and sim.pos and (f.pt.z ~= sim.pos.z or pdist(sim.pos, f.pt) > LOCAL_YD)
       if far and locScore >= R.LOCAL_KEEP * bestScore then bestE, bestBatch, bestScore, bestHome = locE, locBatch, locScore, locHome end
     end
-    if not bestBatch then
+    -- grind instead of a long trip: when the best thing to do is far away (another zone) and killing mobs of your
+    -- level right here gives at least as much XP per hour, kill them until the next level (RXP-style "grind to X")
+    local spot, spotD
+    if bestE and sim.pos and sim.lvl < (OFA.MAX_LEVEL or 60) and not (ctx.stopLevel and sim.lvl >= ctx.stopLevel) then
+      local f = bestE.seq and bestE.seq[1]
+      if f and f.pt.z ~= sim.pos.z then spot, spotD = grindSpot(sim) end
+    end
+    -- only to fill a small gap: the last part of a level, once per level
+    local levelXP = sim.xpMax or OFA.XP.toNext[sim.lvl] or 0
+    local need = levelXP - sim.xp
+    local grindRate = spot and R.MobXP(sim.lvl, spot.lvl) / R.GRIND_KILL_SEC or 0
+    if spot and spotD <= 1500 and grindRate > 0 and grindRate >= bestScore and sim.grindLvl ~= sim.lvl
+        and need <= R.GRIND_GAP * levelXP and need / grindRate <= R.GRIND_MAX_SEC then
+      sim.grindLvl = sim.lvl
+      local secs = need / grindRate
+      local walk = travel(sim.pos, spot)
+      bi = bi + 1
+      totalT = totalT + walk + secs
+      local xp = grindRate * secs
+      steps[#steps + 1] = { kind = "grind", z = spot.z, x = spot.x, y = spot.y, lvl = sim.lvl, b = bi, t = totalT,
+        xp = xp, inst = spot.mob, toLevel = sim.lvl + 1 }
+      totalXP = totalXP + xp
+      totTravel, totWork = totTravel + walk, totWork + secs
+      sim.pos = spot
+      gainXP(sim, xp)
+    elseif not bestBatch then
       -- only quests not doable now are left (e.g. a dungeon with a single quest): widen the level limit and retry;
       -- still nothing and the log is full: abandon the lowest quests in it and retry
       if sim.relax == 0 then sim.relax = 3

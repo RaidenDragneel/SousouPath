@@ -141,7 +141,7 @@ end
 local OBJ_YD, NPC_YD = 250, 12
 local function classOf(s)
   if s.kind == "pickup" or s.kind == "turnin" then return "npc" end
-  if s.kind == "bind" or s.kind == "hearth" or s.kind == "abandon" or s.kind == "flight" or s.kind == "train" or s.kind == "vendor" then return s.kind end
+  if s.kind == "bind" or s.kind == "hearth" or s.kind == "abandon" or s.kind == "flight" or s.kind == "train" or s.kind == "vendor" or s.kind == "grind" then return s.kind end
   return s.kind == "dungeon" and "dng" or "obj"
 end
 function QL.Stops(ctx, plan)
@@ -188,6 +188,8 @@ function QL.Stops(ctx, plan)
       st.title = Tr("Hearthstone")
     elseif first.kind == "flight" then
       st.title = (first.who or Tr("Flight master")) .. Tr(" (flight master)")
+    elseif first.kind == "grind" then
+      st.title = (first.who or "?") .. Tr(" (grind)")
     elseif first.kind == "train" then
       st.title = (first.who or Tr("Class trainer")) .. Tr(" (class trainer)")
     elseif first.kind == "vendor" then

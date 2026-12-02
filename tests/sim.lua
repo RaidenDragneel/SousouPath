@@ -7,6 +7,7 @@ for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
 order[#order + 1] = "Data/Fixes.lua"
 order[#order + 1] = "Data/Elite.lua"
+order[#order + 1] = "Data/Graveyards.lua"
 order[#order + 1] = "Data/Paths.lua"
 order[#order + 1] = "Data/ItemStarts.lua"
 for _, f in ipairs({ "Core/Scorer.lua", "Core/Profiles.lua", "Core/Router.lua", "Core/ZonePicker.lua", "Core/DungeonAdvisor.lua", "Core/Pins.lua", "Core/Hints.lua", "Core/QuestList.lua", "Core/Guide.lua", "Core/Simulate.lua", "Core/RouteOpt.lua", "Core/FlightPoints.lua", "Core/Errands.lua", "Core/Hearth.lua" }) do
@@ -760,6 +761,30 @@ do
   check(not OFA.Router.eligible(q, makeCtx({ level = 60, zones = { [139] = true } }), { lvl = 60, completed = {}, active = {}, rep = {} }, { ignoreZone = true }), "... never suggested")
 end
 
+-- RXP-style ideas, our rules: grind a small gap, death skip up to level 10, one class quest city
+do
+  local R = OFA.Router
+  R.Prepare()
+  -- XP of a mob: the game's formula
+  check(R.MobXP(10, 10) == 95 and R.MobXP(10, 12) > 95 and R.MobXP(10, 2) == 0, "mob XP formula")
+  -- death skip: far end of Elwynn to Goldshire at level 5 is faster dying; not at level 11
+  R.SetLevel(5)
+  local a, b = { z = 12, x = 30, y = 85 }, { z = 12, x = 40, y = 62 }
+  local ds = R.DeathSkipFor(5, { z = 12, x = 40, y = 80 }, b)
+  local walk = OFA.Util.dist(40, 80, 40, 62)
+  check(R.travel(a, b) < R.DEATH_SEC + 60, "death skip used by the planner at level 5 (" .. math.floor(R.travel(a, b)) .. " s)")
+  R.SetLevel(11)
+  check(R.travel(a, b) > 100, "no death skip at level 11")
+  check(R.DeathSkipFor(11, a, b) == nil, "box: no death skip at level 11")
+  -- warrior level 10: the human route takes Bartleby (Stormwind), not Vejrek (Ironforge / Dun Morogh)
+  local c = makeCtx({ level = 10, zones = { [12] = true, [40] = true } })
+  local o = {}
+  c.pos = { z = 12, x = 42, y = 66 }
+  local sim = { lvl = 10, completed = {}, active = {}, rep = {} }
+  check(OFA.Data.quests[1678].classAlt ~= nil, "Vejrek has an alternative")
+  check(not R.eligible(OFA.Data.quests[1678], c, sim, o), "Vejrek not taken when Stormwind has the warrior quest")
+end
+
 -- second pass: the reordered route is valid (order, chains, level, quest log) and not slower than the planned one
 do
   local c = makeCtx({ level = 1, pos = { z = 12, x = 48, y = 42 }, zones = OFA.ZonePicker.Path(1, "A") })
@@ -789,6 +814,9 @@ do
     elseif r[1] == "turnin" then
       if not picked[r[2]] then errs = errs + 1 end
       turned[r[2]] = true; log = log - 1
+      xp = xp + (r[9] or 0)
+      while lv < 60 and xp >= OFA.XP.toNext[lv] do xp = xp - OFA.XP.toNext[lv]; lv = lv + 1 end
+    elseif r[1] == "grind" then
       xp = xp + (r[9] or 0)
       while lv < 60 and xp >= OFA.XP.toNext[lv] do xp = xp - OFA.XP.toNext[lv]; lv = lv + 1 end
     end
