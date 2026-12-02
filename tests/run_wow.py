@@ -154,11 +154,32 @@ assert(#dw == 0, 'Dun Morogh is a Gnome start too')
 W.Finish()
 STATE.race, STATE.raceToken = 1, nil
 """)
-run("wizard closed without applying", """
+run("wizard closed without applying, and the intro movie of a new character", """
 SousouPathDB.wizardDone = nil
 SousouPath.Wizard.Open()
-SousouPathWizard.scripts.OnHide(SousouPathWizard)
-assert(SousouPathDB.wizardDone == true, 'closing the wizard must mark it as done')
+SousouPathWizard:Hide()
+assert(not SousouPathDB.wizardDone, 'closed with Escape: it comes back at the next login')
+-- a new character: the intro movie plays, the wizard waits for its end (the Escape that skips it would close it)
+InCinematic = function() return true end
+SousouPath.OpenWizardSoon()
+assert(not SousouPathWizard:IsShown(), 'not during the movie')
+InCinematic = nil
+FIRE('CINEMATIC_STOP')
+assert(SousouPathWizard:IsShown(), 'opened after the movie')
+SousouPathWizard:Hide()
+SousouPathDB.wizardDone = true
+""")
+run("quest giver absent: never asked indoors", """
+local OFA, A = SousouPath, SousouPath.Availability
+assert(A and A.Tick, 'availability loaded')
+IsIndoors = function() return true end
+local shown = 0
+local old = StaticPopup_Show
+StaticPopup_Show = function() shown = shown + 1 end
+for t = 1, 40 do A.Tick(1000 + t) end
+assert(shown == 0, 'indoors: no popup')
+StaticPopup_Show = old
+IsIndoors = nil
 """)
 run("menu addons", """
 assert(STATE_CAT and STATE_CAT.name == 'SousouPath', 'panel not registered')

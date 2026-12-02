@@ -69,10 +69,12 @@ local waitQ, waitT = nil, 0
 function A.Tick(now)
   local q = currentPickup()
   local pos = OFA.GetPlayerPos and OFA.GetPlayerPos()
-  -- only an NPC (objects have no nameplate) and only with the markers on (they turn friendly nameplates on)
+  -- only an NPC (objects have no nameplate) and only with the markers on (they turn friendly nameplates on);
+  -- never indoors: a giver on another floor (a crypt, a tower, an inn) has no nameplate though he is there
   local npc = q and OFA.NpcIds and OFA.NpcIds[q.s.nEN or q.s.n] ~= nil
   local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
-  if not (q and npc and pos and SousouPathDB.marks ~= false and not inCombat and not asked[q.id]
+  local indoors = IsIndoors and IsIndoors()
+  if not (q and npc and pos and SousouPathDB.marks ~= false and not inCombat and not indoors and not asked[q.id]
       and pos.z == q.P.z and OFA.Router.dist(pos, q.P) <= AT_YD) then
     waitQ = nil
     return

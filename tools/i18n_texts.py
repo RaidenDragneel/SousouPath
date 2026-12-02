@@ -164,6 +164,7 @@ r"Only quest facts with their positions and your quest notes: no items, gold, or
 r"%d QUESTS RECORDED": (r"%d QUEST REGISTRATE", r"%d QUESTS AUFGEZEICHNET", r"%d QUÊTES ENREGISTRÉES", r"%d MISIONES REGISTRADAS"),
 r"export ready (%d characters): %d quest givers, %d turn-ins, %d objective spots, %d quests not offered, %d notes": (r"esportazione pronta (%d caratteri): %d quest giver, %d consegne, %d punti obiettivo, %d quest non offerte, %d note", r"Export bereit (%d Zeichen): %d Questgeber, %d Abgaben, %d Zielorte, %d nicht angebotene Quests, %d Notizen", r"export prêt (%d caractères) : %d donneurs, %d rendus, %d lieux d'objectif, %d quêtes non proposées, %d notes", r"exportación lista (%d caracteres): %d dan misiones, %d entregas, %d puntos de objetivo, %d misiones no ofrecidas, %d notas"),
 r"Click: write a note for this quest": (r"Clic: scrivi una nota per questa quest", r"Klick: schreibe eine Notiz zu dieser Quest", r"Clic : écrire une note pour cette quête", r"Clic: escribe una nota para esta misión"),
+r"Calculating... %d%%": (r"Calcolo... %d%%", r"Berechnung... %d%%", r"Calcul... %d%%", r"Calculando... %d%%"),
 r"Unlock the flight point": (r"Sblocca il punto di volo", r"Flugpunkt freischalten", r"Débloquer le point de vol", r"Desbloquea el punto de vuelo"),
 r"no route yet": (r"ancora nessuna rotta", r"noch keine Route", r"pas encore d'itinéraire", r"aún no hay ruta"),
 r"your choices changed": (r"le tue scelte sono cambiate", r"deine Auswahl hat sich geändert", r"vos choix ont changé", r"tus opciones han cambiado"),

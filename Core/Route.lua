@@ -347,14 +347,29 @@ function Rt.Finish()
   while Rt.building and not Rt.Step() do end
 end
 
+-- how far the rebuild is (0..1), nil when none is running
+function Rt.Progress()
+  local b = Rt.building
+  return b and OFA.Sim.Progress(b.sim) or nil
+end
+
 local driver
 function Rt.Driver()
   if driver or not CreateFrame then return end
   driver = CreateFrame("Frame")
-  driver:SetScript("OnUpdate", function()
+  local shown = 0
+  driver:SetScript("OnUpdate", function(_, el)
     if not Rt.building then return end
     if Rt.Step() then
       if OFA.Recompute then OFA.Recompute() end
+      return
+    end
+    -- the progress bar of the window and the percent in the box, twice a second
+    shown = shown + (el or 0)
+    if shown >= 0.5 then
+      shown = 0
+      if OFA.Window and OFA.Window.ShowProgress then pcall(OFA.Window.ShowProgress) end
+      if OFA.UI and OFA.UI.Refresh then pcall(OFA.UI.Refresh) end
     end
   end)
 end

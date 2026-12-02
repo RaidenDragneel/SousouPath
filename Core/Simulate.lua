@@ -170,6 +170,31 @@ advance = function(st)
   return false
 end
 
+-- how far the build is (0..1): the plan up to the last level (by XP, so each part weighs what it takes), then the
+-- optimization passes
+local function xpFrom(l0, l)
+  local t = 0
+  for i = l0, l - 1 do t = t + ((OFA.XP and OFA.XP.toNext[i]) or 0) end
+  return t
+end
+function Sim.Progress(st)
+  if not st then return 0 end
+  if st.done then return 1 end
+  if not st.planned then
+    local maxL = OFA.MAX_LEVEL or 60
+    local all = xpFrom(st.startLevel, maxL)
+    if all <= 0 then return 0 end
+    local got = xpFrom(st.startLevel, st.ctx.level) + (st.ctx.xp or 0)
+    return 0.75 * math.max(0, math.min(1, got / all))
+  end
+  local o = st.opt
+  local f = 0
+  if o and o.blocks and #o.blocks > 0 then
+    f = math.min(1, ((o.pass or 1) - 1 + (o.i or 1) / #o.blocks) / (OFA.RouteOpt.MAX_PASSES or 3))
+  end
+  return 0.75 + 0.24 * f
+end
+
 -- seconds from the route start until the level is reached (the step that levels up; records carry the level at
 -- their start). The end of the route if it never gets there. The box and the window use the same rule.
 function Sim.TimeTo(steps, level)

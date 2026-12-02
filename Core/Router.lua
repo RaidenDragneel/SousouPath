@@ -280,6 +280,13 @@ function R.Prepare()
     end
     q.P = (q.s and q.s.x) and q.s or nil
     q.F = (q.f and q.f.x) and q.f or nil
+    -- a class quest: for one or two classes (the trainer's tasks). A quest open to almost every class but one
+    -- ("Vile Familiars": warlocks have their own) is an ordinary quest of its zone, with the zone rules
+    if q.classes then
+      local n, m = 0, q.classes % 2048
+      while m > 0 do n = n + m % 2; m = math.floor(m / 2) end
+      q.classQ = n <= 2 or nil
+    end
     -- level missing in the database (0): never "your level"; use the minimum level and the zone's level range
     if not q.lvl or q.lvl < 1 then
       local where = q.P or q.F
@@ -344,7 +351,7 @@ function R.Prepare()
   -- class quests of the same class and level from another quest giver (the same training, another city)
   local byClass = {}
   for _, q in ipairs(R.all) do
-    if q.classes and not q.pre and not q.preAll and q.s and q.lvl then
+    if q.classQ and not q.pre and not q.preAll and q.s and q.lvl then
       local k = q.classes .. ":" .. q.lvl
       byClass[k] = byClass[k] or {}
       byClass[k][#byClass[k] + 1] = q
@@ -352,7 +359,7 @@ function R.Prepare()
   end
   for _, q in ipairs(R.all) do
     q.classAlt = nil
-    if q.classes and not q.pre and not q.preAll and q.s and q.lvl then
+    if q.classQ and not q.pre and not q.preAll and q.s and q.lvl then
       for d = -1, 1 do
         for _, a in ipairs(byClass[q.classes .. ":" .. (q.lvl + d)] or {}) do
           if a ~= q and a.s.n ~= q.s.n and (a.races or 0) == (q.races or 0) and a.fac == q.fac then
@@ -465,9 +472,9 @@ function R.eligible(q, ctx, sim, opts)
     -- dungeons and their pre-chains: always in the route, even outside the chosen zones (lots of XP)
     local dungeonOk = q.inst or (q.chain and ctx.dungeons ~= false)
     -- class quests: essential, in zones near the chosen ones
-    local classOk = q.classes and isNear
+    local classOk = q.classQ and isNear
     -- "city" quests (Stormwind, Ironforge): only class, chain, or if you are there
-    local hubOk = Z and Z.hub and (q.classes or (ctx.pos and ctx.pos.z == q.P.z))
+    local hubOk = Z and Z.hub and (q.classQ or (ctx.pos and ctx.pos.z == q.P.z))
     if not (selected or chained or dungeonOk or classOk or hubOk) then return false end
     -- objectives and turn-in in your zones too (not a trip to a zone you did not choose, e.g. Winterspring > Felwood)
     if not (dungeonOk or classOk) and not R.ZonesOk(q, ctx) then return false end
@@ -499,7 +506,7 @@ end
 -- is shown as "not on your route" (a class or dungeon quest always fits)
 function R.ActiveOk(q, ctx, lvl, ready)
   if q.event then return false end
-  if q.inst or (q.chain and ctx.dungeons ~= false) or q.classes then return true end
+  if q.inst or (q.chain and ctx.dungeons ~= false) or q.classQ then return true end
   if not ready and q.eliteLvl and not ctx.allowElite and lvl < q.eliteLvl + R.SOLO_ELITE then return false end
   return R.ZonesOk(q, ctx, ready)
 end
@@ -808,7 +815,7 @@ local function weightOf(c, profile)
   if c.state ~= "avail" then w = w * profile.activeBonus end
   if OFA.Followups[q.id] then w = w * (1 + profile.chainBonus) end
   if q.inst or q.chain then w = w * profile.dungeonWeight end
-  if q.classes then w = w * ((q.lvl or 0) <= TRAIN_LVL and profile.trainBonus or profile.classBonus) end
+  if q.classQ then w = w * ((q.lvl or 0) <= TRAIN_LVL and profile.trainBonus or profile.classBonus) end
   return w
 end
 
@@ -1151,7 +1158,7 @@ function R.Plan(ctx, maxSteps)
       for _, c in ipairs(seeds) do
         local h = homeOf(c)
         local Z = h and OFA.Zones[h]
-        if h and not (Z and Z.hub) and not c.q.inst and not c.q.classes then zx[h] = (zx[h] or 0) + (c.q.xp or c.val or 0) end
+        if h and not (Z and Z.hub) and not c.q.inst and not c.q.classQ then zx[h] = (zx[h] or 0) + (c.q.xp or c.val or 0) end
       end
       local order = {}
       for h in pairs(zx) do order[#order + 1] = h end
@@ -1163,7 +1170,7 @@ function R.Plan(ctx, maxSteps)
       for _, c in ipairs(seeds) do
         local h = homeOf(c)
         local Z = h and OFA.Zones[h]
-        if not h or keep[h] or (Z and Z.hub) or c.q.inst or c.q.classes or c.state ~= "avail" then f[#f + 1] = c end
+        if not h or keep[h] or (Z and Z.hub) or c.q.inst or c.q.classQ or c.state ~= "avail" then f[#f + 1] = c end
       end
       if #f > 0 then seeds = f end
     end

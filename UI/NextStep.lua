@@ -899,7 +899,7 @@ function UI.Refresh()
     end
     local parts = {}
     if OFA.Route and OFA.Route.building then
-      parts[#parts + 1] = Tr("Recalculating your route...")
+      parts[#parts + 1] = Tr("Recalculating your route...") .. string.format(" %d%%", math.floor((OFA.Route.Progress() or 0) * 100))
     elseif rate and rate > 0 and not plan.capped then
       parts[#parts + 1] = (est and "~" or "") .. compact(rate) .. " XP/h"
       if secs then parts[#parts + 1] = hm(secs) .. Tr(" to lvl ") .. (ctx.level + 1) end
@@ -1216,7 +1216,7 @@ function UI.OldQuests(ctx, plan)
   local out = {}
   for id in pairs(ctx.active or {}) do
     local q = OFA.Data.quests[id]
-    if q and not used[id] and not q.classes and ctx.level - (q.lvl or ctx.level) > OFA.Router.GreenRange(ctx.level) then
+    if q and not used[id] and not q.classQ and ctx.level - (q.lvl or ctx.level) > OFA.Router.GreenRange(ctx.level) then
       out[#out + 1] = q
     end
   end

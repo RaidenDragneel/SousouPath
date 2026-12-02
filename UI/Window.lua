@@ -597,6 +597,13 @@ local function buildRoute(p)
     OFA.Recompute()
   end)
   p.recalc:SetPoint("TOPLEFT", 0, -318)
+  -- while the route is rebuilt the button is a progress bar (it takes a few seconds)
+  p.recalc.fill = solid(p.recalc, "ARTWORK", { GOLD[1], GOLD[2], GOLD[3], 0.35 })
+  p.recalc.fill:SetPoint("TOPLEFT", 1, -1)
+  p.recalc.fill:SetPoint("BOTTOMLEFT", 1, 1)
+  p.recalc.fill:SetWidth(1)
+  p.recalc.fill:Hide()
+  W.recalc = p.recalc
 
   -- the two views are separate frames inside the content
   p.v1 = CreateFrame("Frame", nil, p.content)
@@ -633,6 +640,7 @@ local function refreshRoute(p)
     renderTable(p.v2, { { head = true, text = OFA.L.capped } }, ctx, fillRow)
     return
   end
+  W.ShowProgress()
   if OFA.Route.building then
     p.sum[1]:SetText(GOLDHEX .. Tr("Recalculating your route...") .. OFF)
     p.sum[2]:SetText("")
@@ -1099,6 +1107,23 @@ function W.SelectTab(key)
     end
   end
   W.Refresh()
+end
+
+-- the Recalculate button as a progress bar while the route is rebuilt
+function W.ShowProgress()
+  local b = W.recalc
+  if not b then return end
+  local f = OFA.Route and OFA.Route.Progress()
+  if f then
+    b.fill:SetWidth(math.max(1, 180 * f))
+    b.fill:Show()
+    b.label:SetText(string.format(Tr("Calculating... %d%%"), math.floor(f * 100)))
+    b:Disable()
+  else
+    b.fill:Hide()
+    b.label:SetText(Tr("Recalculate route"))
+    b:Enable()
+  end
 end
 
 function W.Refresh()

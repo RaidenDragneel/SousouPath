@@ -716,6 +716,32 @@ local function init()
   buildZoneLookup()
 end
 
+-- the wizard of a character not set up yet: a little after login, and after the intro movie of a new character
+-- (the Escape that skips the movie would close it)
+local function inMovie()
+  return (InCinematic and InCinematic()) or (IsInCinematicScene and IsInCinematicScene()) or false
+end
+local movieWait
+function OFA.OpenWizardSoon()
+  local function open()
+    if not (OFA.Wizard and SousouPathDB and not SousouPathDB.wizardDone) then return end
+    if inMovie() then
+      if not movieWait then
+        movieWait = CreateFrame("Frame")
+        for _, e in ipairs({ "CINEMATIC_STOP", "STOP_MOVIE" }) do pcall(movieWait.RegisterEvent, movieWait, e) end
+        movieWait:SetScript("OnEvent", function(self)
+          self:UnregisterAllEvents()
+          movieWait = nil
+          C_Timer.After(2.0, OFA.OpenWizardSoon)
+        end)
+      end
+      return
+    end
+    OFA.Wizard.Open()
+  end
+  C_Timer.After(2.0, open)
+end
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:SetScript("OnEvent", function(self, event, arg1, ...)
@@ -754,11 +780,7 @@ frame:SetScript("OnEvent", function(self, event, arg1, ...)
     OFA.bindLoc = GetBindLocation and safe(GetBindLocation) or nil
     OFA.OnXP()
     OFA.RequestRecompute(1.0)
-    if not SousouPathDB.wizardDone then
-      C_Timer.After(2.0, function()
-        if OFA.Wizard and not SousouPathDB.wizardDone then OFA.Wizard.Open() end
-      end)
-    end
+    if not SousouPathDB.wizardDone then OFA.OpenWizardSoon() end
   elseif event == "QUEST_LOG_UPDATE" then
     OFA.LightRefresh()
   elseif event == "PLAYER_XP_UPDATE" then

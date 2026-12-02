@@ -8,8 +8,13 @@ OFA.ZonePicker = P
 function P.Expand(ctx)
   local lvl = ctx.level
   local out = {}
+  -- never another race's starting zone (an undead sent to the Valley of Trials at level 2): its quests are made for
+  -- that race and the trip there is long; you can still pick it yourself in the Zones tab
+  local race = OFA.simRace or (OFA.RaceID and OFA.RaceID())
+  local foreign = {}
+  for _, f in ipairs(P.ForeignStarts(P.START_OF, race)) do foreign[f.area] = true end
   for _, z in ipairs(OFA.ZoneList(ctx.faction)) do
-    if not ctx.zones[z.area] and lvl >= z.min - 4 and lvl <= z.max + 3 then
+    if not ctx.zones[z.area] and not foreign[z.area] and lvl >= z.min - 4 and lvl <= z.max + 3 then
       local best
       for sel in pairs(ctx.zones) do
         local t = OFA.Router.zoneTravel(sel, z.area)

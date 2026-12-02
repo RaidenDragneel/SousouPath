@@ -345,6 +345,7 @@ OFA.Locales.deDE = {
   ["Open in the game's AddOns menu"] = "Im AddOn-Menü des Spiels öffnen",
   ["FOREVER LEVELING PLANNER"] = "FOREVER-LEVELPLANER",
   ["Share data"] = "Daten teilen",
+  ["Calculating... %d%%"] = "Berechnung... %d%%",
   ["Language of the texts"] = "Sprache der Texte",
   ["Apply"] = "Übernehmen",
   ["SousouPath takes you from level 1 to 60: pick the zones you want to level in and it builds the best route by "] = "SousouPath bringt dich von Stufe 1 auf 60: wähle die Zonen, in denen du leveln willst, und es erstellt selbst die ",

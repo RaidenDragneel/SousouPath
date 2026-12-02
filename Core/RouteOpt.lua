@@ -13,6 +13,7 @@ OFA.RouteOpt = O
 local WINDOW = 60          -- a stop can move this many stops earlier or later
 local SEGMENT = 8          -- up to this many consecutive stops move together (a whole excursion)
 local MAX_PASSES = 3
+O.MAX_PASSES = MAX_PASSES
 
 -- route records: { kind, q, z, x, y, lvl, bundle, t, xp, inst, quests }
 local function pt(r) return { z = r[3], x = r[4], y = r[5] } end

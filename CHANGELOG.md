@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.14
+- **The setup wizard opens for a new character again**: it waited only 2 seconds after login, so the Escape that skips
+  the intro movie closed it and marked it as done. Now it opens after the movie, and closing it with Escape no longer
+  counts as done (only "Skip" and the last step do): it comes back at the next login.
+- **No more "the quest giver is not here" indoors**: a giver on another floor (the Deathknell crypt, a tower, an inn)
+  has no nameplate though he is there. The check now runs only outdoors; talking to him still checks the quest.
+- **No trip to another race's starting area**: "Vile Familiars" is open to every class but warlocks, so it was taken
+  for a class quest (they ignore the zone rules) and sent undead to the Valley of Trials at level 2. A class quest is
+  now one for one or two classes; the automatic zones never add another race's starting zone.
+- **Progress while the route is rebuilt**: the "Recalculate route" button becomes a bar with the percent, and the box
+  shows the percent too.
+
 ## 1.0.13
 **Shared quest facts: the data gets better with every player** (idea from Profession Planner, code of our own)
 - While you play, the addon notes a few quest facts with their position: where you accepted a quest (the quest

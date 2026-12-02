@@ -492,11 +492,13 @@ local function build()
   sfs:SetText(Tr("Skip and use the default settings"))
   skip:SetScript("OnEnter", function() sfs:SetTextColor(1, 1, 1) end)
   skip:SetScript("OnLeave", function() sfs:SetTextColor(0.5, 0.5, 0.5) end)
-  skip:SetScript("OnClick", function() frame:Hide() end)       -- OnHide marks the wizard as done
-
-  frame:SetScript("OnHide", function()
-    if not applied and SousouPathDB then SousouPathDB.wizardDone = true end
+  skip:SetScript("OnClick", function()
+    if SousouPathDB then SousouPathDB.wizardDone = true end
+    frame:Hide()
   end)
+
+  -- closed with Escape (e.g. the key that skips the intro movie of a new character): not done, it comes back at the
+  -- next login; only "Skip" and the last step mark it done
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathWizard") end
   frame:Hide()
 end
