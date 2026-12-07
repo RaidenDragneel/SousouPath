@@ -70,7 +70,7 @@ local STATS = {
   { "turnins", { 0.30, 0.90, 0.40 }, function() return Tr("Turn-ins") end },
   { "spots", { 0.40, 0.80, 1.00 }, function() return Tr("Objective spots") end },
   { "missing", { 0.95, 0.45, 0.40 }, function() return Tr("Quests not offered") end },
-  { "notes", { 0.90, 0.73, 0.40 }, function() return Tr("Notes") end },
+  { "notes", { 0.878, 0.698, 0.353 }, function() return Tr("Notes") end },
 }
 
 -- the window in the style of the SousouPath window (UI/Window.lua): starry header with the emblem,
@@ -80,9 +80,9 @@ local function editLine(parent, x, y, w)
   local box = CreateFrame("Frame", nil, parent)
   box:SetSize(w, 24)
   box:SetPoint("TOPLEFT", x, y)
-  local bg = K().solid(box, "BACKGROUND", { 0.105, 0.12, 0.175, 1 })
+  local bg = K().solid(box, "BACKGROUND", { 0.071, 0.059, 0.094, 1 })
   bg:SetAllPoints()
-  K().frameBorder(box, { 0.24, 0.26, 0.36, 1 })
+  K().frameBorder(box, { 0.173, 0.149, 0.220, 1 })
   local e = CreateFrame("EditBox", nil, box)
   e:SetPoint("TOPLEFT", 8, -2)
   e:SetPoint("BOTTOMRIGHT", -8, 2)
@@ -98,7 +98,7 @@ end
 local function step(parent, n, y, label)
   local UK = K()
   local num = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  if STANDARD_TEXT_FONT then num:SetFont(STANDARD_TEXT_FONT, 18, "") end
+  OFA.Theme.Title(num, 18)
   num:SetPoint("TOPLEFT", 214, y + 2)
   num:SetTextColor(UK.GOLD[1], UK.GOLD[2], UK.GOLD[3])
   num:SetText(n)
@@ -125,10 +125,12 @@ local function build()
   f:SetScript("OnDragStop", f.StopMovingOrSizing)
   if f.SetBackdrop then
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    f:SetBackdropColor(0.075, 0.094, 0.145, 0.97)
-    f:SetBackdropBorderColor(0.29, 0.30, 0.38, 1)
+    f:SetBackdropColor(0.063, 0.051, 0.090, 0.97)
+    f:SetBackdropBorderColor(0.420, 0.322, 0.149, 1)
   end
   if UISpecialFrames then table.insert(UISpecialFrames, "SousouPathShare") end
+  OFA.Theme.OuterFrame(f)
+  f.deco = OFA.Theme.Corners(f, 40, 5)
 
   -- header: night sky, the emblem with the quests you recorded, the title
   local head = CreateFrame("Frame", nil, f)
@@ -138,22 +140,12 @@ local function build()
   if head.SetClipsChildren then head:SetClipsChildren(true) end
   local base = head:CreateTexture(nil, "BACKGROUND")
   base:SetAllPoints()
-  UK.gradient(base, { 0.075, 0.094, 0.145, 1 }, { 0.16, 0.19, 0.31, 1 })
-  local moon = head:CreateTexture(nil, "BORDER")
-  moon:SetSize(70, 70)
-  moon:SetPoint("BOTTOMRIGHT", -120, -30)
-  moon:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.18)
-  UK.circle(moon, head)
-  local seed = 11
-  local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 end
-  for i = 1, 30 do
-    local st = head:CreateTexture(nil, "ARTWORK")
-    local sz = (rnd() < 0.15) and 2.5 or 1.5
-    st:SetSize(sz, sz)
-    st:SetPoint("TOPLEFT", 260 + rnd() * 320, -4 - rnd() * 64)
-    st:SetColorTexture(1, 1, 1, 0.25 + rnd() * 0.55)
-  end
-  local line = UK.solid(head, "OVERLAY", { GOLD[1], GOLD[2], GOLD[3], 0.30 })
+  UK.gradient(base, { 0.063, 0.051, 0.090, 1 }, { 0.075, 0.059, 0.098, 1 })
+  local glow = head:CreateTexture(nil, "BORDER")
+  glow:SetTexture(OFA.Theme.MEDIA .. "fade")
+  glow:SetAllPoints()
+  glow:SetVertexColor(0.878, 0.698, 0.353, 0.07)
+  local line = UK.solid(head, "OVERLAY", { 0.420, 0.322, 0.149, 1 })
   line:SetPoint("BOTTOMLEFT", 0, 0)
   line:SetPoint("BOTTOMRIGHT", 0, 0)
   line:SetHeight(1)
@@ -165,14 +157,15 @@ local function build()
   local inner = head:CreateTexture(nil, "OVERLAY")
   inner:SetSize(44, 44)
   inner:SetPoint("CENTER", ring, "CENTER")
-  inner:SetColorTexture(0.075, 0.094, 0.145, 1)
+  inner:SetColorTexture(0.063, 0.051, 0.090, 1)
   UK.circle(inner, head)
   f.count = head:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  if STANDARD_TEXT_FONT then f.count:SetFont(STANDARD_TEXT_FONT, 16, "") end
+  OFA.Theme.Title(f.count, 15)
   f.count:SetPoint("CENTER", ring, "CENTER")
   f.count:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
   local title = head:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  if STANDARD_TEXT_FONT then title:SetFont(STANDARD_TEXT_FONT, 19, "") end
+  OFA.Theme.Title(title, 19)
+  title:SetTextColor(0.941, 0.788, 0.471)
   title:SetPoint("TOPLEFT", 80, -18)
   title:SetText(Tr("Share your data"))
   f.sub = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -180,7 +173,7 @@ local function build()
   f.sub:SetPoint("TOPLEFT", 82, -44)
   f.sub:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
   local x = UK.button(head, "X", 26, 22, function() f:Hide() end)
-  x:SetPoint("TOPRIGHT", -10, -10)
+  x:SetPoint("TOPRIGHT", -34, -14)
 
   -- sidebar: what your line holds
   UK.text(f, 10, 16, -86, 170, "LEFT", GOLD):SetText(Tr("YOUR LINE HOLDS"))
@@ -198,7 +191,7 @@ local function build()
   f.status:SetPoint("TOPLEFT", 16, -214)
   f.status:SetWidth(170)
   f.status:SetJustifyH("LEFT")
-  local div = UK.solid(f, "ARTWORK", { 0.24, 0.26, 0.36, 0.55 })
+  local div = UK.solid(f, "ARTWORK", { 0.173, 0.149, 0.220, 0.55 })
   div:SetPoint("TOPLEFT", 198, -84)
   div:SetSize(1, 210)
 
@@ -215,7 +208,7 @@ local function build()
   priv:SetText(Tr("Only quest facts with their positions and your quest notes: no items, gold, or character, guild or account names. It goes into the next version for every player."))
 
   -- footer, like the main window
-  local fl = UK.solid(f, "ARTWORK", { 0.24, 0.26, 0.36, 0.55 })
+  local fl = UK.solid(f, "ARTWORK", { 0.173, 0.149, 0.220, 0.55 })
   fl:SetPoint("BOTTOMLEFT", 12, 38)
   fl:SetPoint("BOTTOMRIGHT", -12, 38)
   fl:SetHeight(1)

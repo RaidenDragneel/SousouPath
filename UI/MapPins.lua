@@ -9,9 +9,9 @@ local NAVY = { 0.07, 0.09, 0.15 }
 local TYPE_COLOR = { kill = { 0.58, 0.79, 1.0 }, item = { 0.78, 0.68, 1.0 } }
 -- pin look, same family as the box: disc + thin dark rim + monochrome icon from our atlas
 local LOOK = {
-  avail   = { bg = { 0.90, 0.73, 0.40 }, rim = NAVY, icon = "pickup", ic = NAVY },
+  avail   = { bg = { 0.878, 0.698, 0.353 }, rim = NAVY, icon = "pickup", ic = NAVY },
   dungeon = { bg = { 1.00, 0.55, 0.25 }, rim = NAVY, icon = "pickup", ic = NAVY },
-  turnin  = { bg = { 0.90, 0.73, 0.40 }, rim = NAVY, icon = "turnin", ic = NAVY },
+  turnin  = { bg = { 0.878, 0.698, 0.353 }, rim = NAVY, icon = "turnin", ic = NAVY },
   ready   = { bg = { 0.33, 0.38, 0.50 }, rim = NAVY, icon = "turnin", ic = { 0.88, 0.90, 0.96 } },
 }
 
@@ -192,7 +192,7 @@ local function dash(x1, y1, x2, y2)
   if not l then
     l = world.overlay:CreateLine(nil, "OVERLAY")
     l:SetThickness(2.5)
-    l:SetColorTexture(0.90, 0.73, 0.40, 0.85)
+    l:SetColorTexture(0.878, 0.698, 0.353, 0.85)
     dashes[nd] = l
   end
   l:SetStartPoint("TOPLEFT", world.overlay, x1, y1)

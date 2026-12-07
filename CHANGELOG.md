@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.16
+- **New look "Grimoire"**, the same as the Fuck!I forget addon: obsidian with a hint of violet and burnished gold,
+  a double gold frame with filigree corners, titles in Cinzel, the open tab in gold. Main window, setup wizard,
+  Share data and quest note windows, zone banners, and the on-screen box (style A, now "Grimoire"; Classic WoW and
+  Minimal glass stay available).
+
 ## 1.0.15
 - **Real flight times**: a flight was counted like the walk between the two zones, up to 25 minutes, while real
   flights take 1 to 14 minutes. Flights are now timed by the distance between the flight masters, calibrated on 90

@@ -4,7 +4,7 @@ local W = {}
 OFA.Window = W
 OFA.Settings = { Toggle = function() W.Toggle("options") end }   -- compatibility
 
-local GOLD = { 0.90, 0.73, 0.40 }
+local GOLD = { 0.878, 0.698, 0.353 }   -- Grimoire gold (UI/Theme.lua)
 local GOLDHEX, DIMHEX, WHITEHEX, OFF = "|cffd9ad40", "|cff9d9d9d", "|cffffffff", "|r"
 local WIN_W, WIN_H = 800, 540
 local NROWS, ROWH = 11, 30
@@ -75,22 +75,22 @@ end
 local function button(parent, label, w, h, onClick)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(w, h or 22)
-  b.bg = solid(b, "BACKGROUND", { 0.133, 0.145, 0.204, 1 })
+  b.bg = solid(b, "BACKGROUND", { 0.090, 0.075, 0.122, 1 })
   b.bg:SetAllPoints()
-  frameBorder(b, { 0.24, 0.26, 0.36, 1 })
+  frameBorder(b, { 0.173, 0.149, 0.220, 1 })
   b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   b.label:SetPoint("CENTER")
   -- a longer translation never spills out of the button: it is cut with "..."
   b.label:SetWidth(w - 8)
   if b.label.SetWordWrap then b.label:SetWordWrap(false) end
   b.label:SetText(label)
-  b:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.20, 0.22, 0.31, 1) end)
-  b:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.133, 0.145, 0.204, 1) end)
+  b:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.141, 0.110, 0.071, 1) end)
+  b:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.090, 0.075, 0.122, 1) end)
   b:SetScript("OnClick", onClick)
   return b
 end
 
--- box style selector: rounded segmented control (A Night, B Classic WoW, C Minimal glass), the chosen one in gold
+-- box style selector: rounded segmented control (A Grimoire, B Classic WoW, C Minimal glass), the chosen one in gold
 local function styleSelector(parent, x, y, bw)
   local Sk = OFA.Skin
   local sel = { buttons = {} }
@@ -103,7 +103,7 @@ local function styleSelector(parent, x, y, bw)
   holder:SetSize(n * bw + 8, 30)
   sel.bg = Sk.Round(holder, "BACKGROUND", 0)
   sel.bg:Layout(9, 0)
-  sel.bg:Color({ 0.095, 0.115, 0.185, 0.95 })
+  sel.bg:Color({ 0.090, 0.075, 0.122, 0.95 })
   for i, key in ipairs(Sk.ORDER) do
     local sk = Sk.LIST[key]
     local b = CreateFrame("Button", nil, holder)
@@ -132,7 +132,7 @@ local function styleSelector(parent, x, y, bw)
         b.card:Show(); b.card:Color({ GOLD[1], GOLD[2], GOLD[3], 1 })
         b.label:SetTextColor(0.07, 0.09, 0.15)
       elseif b.hover then
-        b.card:Show(); b.card:Color({ 0.17, 0.20, 0.30, 1 })
+        b.card:Show(); b.card:Color({ 0.133, 0.110, 0.173, 1 })
         b.label:SetTextColor(1, 1, 1)
       else
         b.card:Hide()
@@ -163,7 +163,7 @@ local function switch(parent)
   local function paint()
     local t = sw.pos
     -- track: off = slate, on = gold (blended while sliding)
-    local off, on = { 0.20, 0.23, 0.32 }, { GOLD[1], GOLD[2], GOLD[3] }
+    local off, on = { 0.133, 0.110, 0.173 }, { GOLD[1], GOLD[2], GOLD[3] }
     local c = { off[1] + (on[1] - off[1]) * t, off[2] + (on[2] - off[2]) * t, off[3] + (on[3] - off[3]) * t, 1 }
     sw.track:Color(c)
     sw.glow:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.35 * t)
@@ -200,7 +200,7 @@ local function toggleRow(parent, y, label, desc, get, set, h, w)
   r:SetPoint("TOPLEFT", 0, y)
   r.card = Sk.Round(r, "BACKGROUND", 0)
   r.card:Layout(7, 2)
-  local CARD, HOVER = { 0.095, 0.115, 0.185, 0.9 }, { 0.13, 0.155, 0.24, 0.95 }
+  local CARD, HOVER = { 0.090, 0.075, 0.122, 0.9 }, { 0.133, 0.110, 0.173, 0.95 }
   r.card:Color(CARD)
   r.sw = switch(r)
   r.sw:SetPoint("RIGHT", -12, 0)
@@ -232,7 +232,7 @@ local function newPanel()
   p.content = CreateFrame("Frame", nil, p)
   p.content:SetSize(574, 372)
   p.content:SetPoint("TOPLEFT", 202, 0)
-  local div = solid(p, "ARTWORK", { 0.24, 0.26, 0.36, 0.55 })
+  local div = solid(p, "ARTWORK", { 0.173, 0.149, 0.220, 0.55 })
   div:SetPoint("TOPLEFT", 195, 0)
   div:SetPoint("BOTTOMLEFT", 195, 0)
   div:SetWidth(1)
@@ -275,7 +275,7 @@ local VERB = {
 local function makeTable(p, layout)
   local cont = p.content
   for _, c in ipairs(layout.heads) do text(cont, 9, c[2], -4, 150, "LEFT", GOLD):SetText(Tr(c[1])) end
-  local line = solid(cont, "ARTWORK", { 0.24, 0.26, 0.36, 0.55 })
+  local line = solid(cont, "ARTWORK", { 0.173, 0.149, 0.220, 0.55 })
   line:SetPoint("TOPLEFT", 0, -20)
   line:SetPoint("TOPRIGHT", -10, -20)
   line:SetHeight(1)
@@ -327,7 +327,7 @@ local function makeTable(p, layout)
     row.note.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     row.note.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
     row.note.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.note.bg = solid(row.note, "BACKGROUND", { 0.133, 0.145, 0.204, 1 })
+    row.note.bg = solid(row.note, "BACKGROUND", { 0.090, 0.075, 0.122, 1 })
     row.note.bg:SetAllPoints()
     row.note.edge = {}
     for i, pp in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 },
@@ -340,7 +340,7 @@ local function makeTable(p, layout)
     end
     row.note:SetScript("OnClick", function(self) if row.q then OFA.Notes.Open(row.q) end end)
     row.note:SetScript("OnEnter", function(self)
-      self.bg:SetColorTexture(0.20, 0.22, 0.31, 1)
+      self.bg:SetColorTexture(0.141, 0.110, 0.071, 1)
       if not row.q then return end
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
       GameTooltip:AddLine(Tr("Notes"), GOLD[1], GOLD[2], GOLD[3])
@@ -349,7 +349,7 @@ local function makeTable(p, layout)
       GameTooltip:AddLine(Tr("Click: write a note for this quest"), 0.6, 0.6, 0.6)
       GameTooltip:Show()
     end)
-    row.note:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.133, 0.145, 0.204, 1); GameTooltip:Hide() end)
+    row.note:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.090, 0.075, 0.122, 1); GameTooltip:Hide() end)
     row.note:Hide()
     row:SetScript("OnEnter", function(self)
       if self.q then OFA.HintTip.Show(self, self.q, self.state, "ANCHOR_RIGHT") end
@@ -386,7 +386,7 @@ local function showNote(row, q)
   if b.icon.SetDesaturated then b.icon:SetDesaturated(not any) end
   b.icon:SetAlpha(any and 1 or 0.35)
   for _, t in ipairs(b.edge) do
-    if mine then t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1) else t:SetColorTexture(0.24, 0.26, 0.36, 1) end
+    if mine then t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1) else t:SetColorTexture(0.173, 0.149, 0.220, 1) end
   end
   b:Show()
 end
@@ -818,7 +818,7 @@ local function buildDungeons(p)
     row:SetPoint("TOPLEFT", 0, -4 - (i - 1) * DROWH)
     row.bg = solid(row, "BACKGROUND", { 1, 1, 1, 0.035 })
     row.bg:SetAllPoints()
-    frameBorder(row, { 0.24, 0.26, 0.36, 0.35 })
+    frameBorder(row, { 0.173, 0.149, 0.220, 0.35 })
     row.name = text(row, 13, 12, -8, 300)
     row.info = text(row, 10, 12, -27, 440, "LEFT", { 0.75, 0.75, 0.75 })
     row.quests = text(row, 10, 12, -43, 300, "LEFT", { 0.75, 0.75, 0.75 })
@@ -977,25 +977,14 @@ local function buildHeader()
 
   local base = header:CreateTexture(nil, "BACKGROUND")
   base:SetAllPoints()
-  gradient(base, { 0.075, 0.094, 0.145, 1 }, { 0.16, 0.19, 0.31, 1 })
+  gradient(base, { 0.063, 0.051, 0.090, 1 }, { 0.075, 0.059, 0.098, 1 })
 
-  local sun = header:CreateTexture(nil, "BORDER")
-  sun:SetSize(90, 90)
-  sun:SetPoint("BOTTOMRIGHT", -190, -34)
-  sun:SetColorTexture(0.90, 0.73, 0.40, 0.22)
-  circle(sun, header)
-
-  -- starry sky (fixed positions, generated once)
-  local seed = 7
-  local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 end
-  for i = 1, 46 do
-    local st = header:CreateTexture(nil, "ARTWORK")
-    local sz = (rnd() < 0.15) and 2.5 or 1.5
-    st:SetSize(sz, sz)
-    st:SetPoint("TOPLEFT", 280 + rnd() * 500, -4 - rnd() * 80)
-    st:SetColorTexture(1, 1, 1, 0.25 + rnd() * 0.55)
-  end
-  local hz = solid(header, "OVERLAY", { 0.90, 0.73, 0.40, 0.30 })
+  -- a soft gold glow from the top, as in the Grimoire style
+  local glow = header:CreateTexture(nil, "BORDER")
+  glow:SetTexture(OFA.Theme.MEDIA .. "fade")
+  glow:SetAllPoints()
+  glow:SetVertexColor(0.878, 0.698, 0.353, 0.07)
+  local hz = solid(header, "OVERLAY", { 0.420, 0.322, 0.149, 1 })
   hz:SetPoint("BOTTOMLEFT", 0, 0)
   hz:SetPoint("BOTTOMRIGHT", 0, 0)
   hz:SetHeight(1)
@@ -1009,25 +998,26 @@ local function buildHeader()
   local inner = header:CreateTexture(nil, "OVERLAY")
   inner:SetSize(54, 54)
   inner:SetPoint("CENTER", ring, "CENTER")
-  inner:SetColorTexture(0.075, 0.094, 0.145, 1)
+  inner:SetColorTexture(0.063, 0.051, 0.090, 1)
   circle(inner, header)
   header.level = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  if STANDARD_TEXT_FONT then header.level:SetFont(STANDARD_TEXT_FONT, 26, "") end
+  OFA.Theme.Title(header.level, 24)
   header.level:SetPoint("CENTER", ring, "CENTER", 0, 0)
   header.level:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 
   local title = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  if STANDARD_TEXT_FONT then title:SetFont(STANDARD_TEXT_FONT, 24, "") end
+  OFA.Theme.Title(title, 24)
   title:SetPoint("TOPLEFT", 96, -22)
+  title:SetTextColor(0.941, 0.788, 0.471)
   title:SetText("SousouPath")
   local sub = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   if STANDARD_TEXT_FONT then sub:SetFont(STANDARD_TEXT_FONT, 9, "") end
   sub:SetPoint("TOPLEFT", 98, -52)
-  sub:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+  sub:SetTextColor(0.71, 0.68, 0.76)
   sub:SetText(Tr("FOREVER LEVELING PLANNER"))
 
   local close = button(header, "X", 26, 22, function() win:Hide() end)
-  close:SetPoint("TOPRIGHT", -10, -10)
+  close:SetPoint("TOPRIGHT", -40, -16)
 end
 
 function W.Create()
@@ -1044,19 +1034,21 @@ function W.Create()
   win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
   if win.SetBackdrop then
     win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    win:SetBackdropColor(0.075, 0.094, 0.145, 0.97)
-    win:SetBackdropBorderColor(0.29, 0.30, 0.38, 1)
+    win:SetBackdropColor(0.063, 0.051, 0.090, 0.97)
+    win:SetBackdropBorderColor(0.420, 0.322, 0.149, 1)
   end
+  OFA.Theme.OuterFrame(win)
   buildHeader()
+  win.deco = OFA.Theme.Corners(win, 48, 5)
 
   local tw = (WIN_W - 24 - (#TABS - 1) * 6) / #TABS
   for i, t in ipairs(TABS) do
     local b = CreateFrame("Button", nil, win)
     b:SetSize(tw, 28)
     b:SetPoint("TOPLEFT", 12 + (i - 1) * (tw + 6), -98)
-    b.bg = solid(b, "BACKGROUND", { 0.105, 0.12, 0.175, 1 })
+    b.bg = solid(b, "BACKGROUND", { 0.071, 0.059, 0.094, 1 })
     b.bg:SetAllPoints()
-    frameBorder(b, { 0.24, 0.26, 0.36, 0.8 })
+    frameBorder(b, { 0.173, 0.149, 0.220, 0.8 })
     b.line = solid(b, "OVERLAY", GOLD)
     b.line:SetPoint("BOTTOMLEFT", 1, 1)
     b.line:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -1074,14 +1066,14 @@ function W.Create()
   end
 
   local foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  foot:SetPoint("BOTTOMLEFT", 14, 10)
+  foot:SetPoint("BOTTOMLEFT", 26, 15)
   foot:SetText("SousouPath v" .. (OFA.VERSION or "?") .. "  |  data: Questie (Forever)  |  /sp")
   -- share your quest facts (UI/Share.lua), and how many players the data comes from
   local share = button(win, Tr("Share data"), 110, 20, function() if OFA.Share then OFA.Share.Show() end end)
   share.bg:SetColorTexture(0.45, 0.08, 0.08, 1)
   share:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.45, 0.08, 0.08, 1) end)
   share:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.60, 0.12, 0.12, 1) end)
-  share:SetPoint("BOTTOMRIGHT", -14, 6)
+  share:SetPoint("BOTTOMRIGHT", -44, 12)
   local players = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   players:SetPoint("RIGHT", share, "LEFT", -8, 0)
   win.sharePlayers = players
@@ -1098,14 +1090,14 @@ function W.SelectTab(key)
   current = key
   for k, b in pairs(tabButtons) do
     if k == key then
-      b.line:Show()
-      b.bg:SetColorTexture(0.16, 0.175, 0.25, 1)
-      b.fs:SetTextColor(1, 0.85, 0.4)
+      b.line:Hide()
+      b.bg:SetColorTexture(0.878, 0.698, 0.353, 1)       -- the open tab: gold, dark ink
+      b.fs:SetTextColor(0.102, 0.071, 0.031)
       panels[k]:Show()
     else
       b.line:Hide()
-      b.bg:SetColorTexture(0.105, 0.12, 0.175, 1)
-      b.fs:SetTextColor(0.7, 0.7, 0.7)
+      b.bg:SetColorTexture(0.071, 0.059, 0.094, 1)
+      b.fs:SetTextColor(0.71, 0.68, 0.76)
       panels[k]:Hide()
     end
   end

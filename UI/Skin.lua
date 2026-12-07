@@ -1,5 +1,5 @@
 local ADDON, OFA = ...
--- Box styles (skins). A = "Night" (default), B = "Classic WoW", C = "Minimal glass".
+-- Box styles (skins). A = "Grimoire" (default, as the main window), B = "Classic WoW", C = "Minimal glass".
 -- Only colors, fonts and decorations change: the content of the box is the same in every style.
 local Sk = {}
 OFA.Skin = Sk
@@ -9,15 +9,16 @@ local function M(name) return "Interface\\AddOns\\" .. ADDON .. "\\Media\\" .. n
 Sk.ORDER = { "A", "B", "C" }
 Sk.LIST = {
   A = {
-    name = "Night", desc = "Rounded night-blue card, gold accents",
+    name = "Grimoire", desc = "Obsidian card with burnished gold, as the main window",
     font = nil,                                     -- game font
+    titleFont = "Interface\\AddOns\\" .. ADDON .. "\\Media\\fonts\\Cinzel-Bold.ttf",
     radius = 10, shadow = true,
-    bg = { 0.071, 0.094, 0.153, 0.93 }, edge = { 0.17, 0.21, 0.31, 1 },
-    head = { 0.14, 0.19, 0.33, 1 }, headFade = { 0.08, 0.10, 0.17, 1 }, headLine = { 0.90, 0.73, 0.40, 0.8 },
-    title = { 1, 1, 1 }, titleSize = 12, range = true,
-    iconCircle = { 0.16, 0.20, 0.33, 1 }, current = { 0.11, 0.14, 0.25, 0.95 }, accent = true,
-    countPill = { 0.05, 0.07, 0.125, 1 }, countColor = { 1, 0.83, 0.42 },
-    bar = { h = 6, round = true, color = { 0.90, 0.73, 0.40 }, bg = { 0.04, 0.06, 0.11, 1 } },
+    bg = { 0.063, 0.051, 0.090, 0.93 }, edge = { 0.420, 0.322, 0.149, 1 },
+    head = { 0.110, 0.086, 0.141, 1 }, headFade = { 0.063, 0.051, 0.090, 1 }, headLine = { 0.878, 0.698, 0.353, 0.8 },
+    title = { 0.941, 0.788, 0.471 }, titleSize = 12, range = true,
+    iconCircle = { 0.133, 0.110, 0.173, 1 }, current = { 0.129, 0.102, 0.071, 0.95 }, accent = true,
+    countPill = { 0.071, 0.059, 0.094, 1 }, countColor = { 0.941, 0.788, 0.471 },
+    bar = { h = 6, round = true, color = { 0.878, 0.698, 0.353 }, bg = { 0.133, 0.110, 0.173, 1 } },
   },
   B = {
     name = "Classic WoW", desc = "Dark parchment, gold frame, quest-log look",

@@ -16,7 +16,7 @@ local DEFAULTS = {
   minimap = { hide = false, angle = 215 },
   pins = { map = true, minimap = true, route = true },
   autoZones = true,                   -- widens the zones by itself when quests run out
-  skin = "A",                         -- box style: A Night, B Classic WoW, C Minimal glass
+  skin = "A",                         -- box style: A Grimoire, B Classic WoW, C Minimal glass
 }
 
 local function say(msg)
@@ -547,7 +547,7 @@ handlers.style = function(arg)
   if OFA.Skin.Set(k) then
     say(Tr("box style: ") .. k .. " " .. OFA.Skin.LIST[k].name)
   else
-    say(Tr("usage: /sp style A|B|C  (A Night, B Classic WoW, C Minimal glass) - now: ") .. OFA.Skin.Key())
+    say(Tr("usage: /sp style A|B|C  (A Grimoire, B Classic WoW, C Minimal glass) - now: ") .. OFA.Skin.Key())
   end
 end
 

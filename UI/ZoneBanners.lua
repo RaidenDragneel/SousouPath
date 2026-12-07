@@ -14,7 +14,7 @@ local FACT = {
 }
 local BH, HH, GAP = 76, 28, 6
 local IMG_ASPECT = 2           -- Media/zones/<area>.tga: 256x128
-local NAVY = { 0.045, 0.06, 0.10 }
+local NAVY = { 0.043, 0.035, 0.063 }   -- obsidian (Grimoire style), under and over the zone art
 
 ---------------------------------------------------------------- zone image
 -- Original illustrations in Media/zones/<areaID>.tga (tools/make_zone_art.py). To use your own screenshots just
@@ -40,7 +40,7 @@ end
 local function makeBorder(f, layer)
   local edges = {}
   local function edge(p1, p2, w, h)
-    local t = solid(f, layer or "BORDER", { 0.24, 0.26, 0.36, 1 })
+    local t = solid(f, layer or "BORDER", { 0.173, 0.149, 0.220, 1 })
     t:SetPoint(p1)
     t:SetPoint(p2)
     if w then t:SetWidth(w) end
