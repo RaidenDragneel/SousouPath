@@ -107,8 +107,10 @@ local mageTP = nil
 -- zone you go by road / boat, or fly to the known zone nearest to it and go on from there.
 -- known = nil means "all known" (old behaviour, used when the caller does not track it).
 local known, knownMemo = nil, {}
+local travFaction                      -- the faction of the traveller (its flight masters)
 function R.SetTraveller(ctx, knownZones)
   druidHome, mageTP = nil, nil
+  if travFaction ~= ctx.faction then travFaction = ctx.faction; known, knownMemo = nil, {} end
   if ctx.classBit == 2 ^ 10 then druidHome = (ctx.faction == "H") and 1638 or 1657 end
   if ctx.classBit == 2 ^ 7 then mageTP = MAGE_TP[ctx.faction or "A"] end
   if knownZones ~= known then known, knownMemo = knownZones, {} end
@@ -125,15 +127,53 @@ function R.Learn(z)                    -- a zone you just reached: its flight po
   if known and z and not known[z] then known[z] = true; knownMemo = {} end
 end
 
+-- a flight between two zones of the same continent: from flight master to flight master. Timed on real flights
+-- (90 of them, 60 s to 14 min): the gryphon flies at ~30.6 yd/s along a path ~1.35 times the straight line; plus
+-- ~2 min to reach the flight master and to leave the one you land at. Positions: the flight masters of your
+-- faction (Data/Services.lua) placed on the continent by the game's map rectangles (Data/MapRects.lua).
+local FLY_SPEED, FLY_PATH, FLY_OVERHEAD = 30.6, 1.35, 240
+local fmPos, fmFaction = nil, nil
+local function flightMasters(faction)
+  if fmPos and fmFaction == faction then return fmPos end
+  fmPos, fmFaction = {}, faction
+  local rects, yards = OFA.MapRects or {}, OFA.ContinentYards or {}
+  for _, f in ipairs((OFA.Services and OFA.Services.flight) or {}) do
+    local z, x, y, fac = f[1], f[2], f[3], f[5]
+    local r = rects[z]
+    if r and not fmPos[z] and (fac == "AH" or fac == faction or not faction) then
+      local cy = yards[r[1]]
+      if cy then
+        fmPos[z] = { r[1], (r[2] + (r[4] - r[2]) * x / 100) * cy[1], (r[3] + (r[5] - r[3]) * y / 100) * cy[2] }
+      end
+    end
+  end
+  return fmPos
+end
+local function flightTime(az, bz)
+  local fm = flightMasters(travFaction)
+  local a, b = fm[az], fm[bz]
+  if not (a and b) or a[1] ~= b[1] then return nil end
+  local dx, dy = a[2] - b[2], a[3] - b[3]
+  return FLY_OVERHEAD + math.sqrt(dx * dx + dy * dy) * FLY_PATH / FLY_SPEED
+end
+R.FlightTime = flightTime
+-- by road (boats included), or flying when both ends have a flight master on the same continent
+local function jumpKnown(az, bz)
+  local v = math.min(zoneTravel(az, bz), FLIGHT_CAP)
+  local f = flightTime(az, bz)
+  if f and f < v then v = f end
+  return v
+end
+
 local function zoneJump(az, bz)
-  if not known or known[bz] then return math.min(zoneTravel(az, bz), FLIGHT_CAP) end
+  if not known or known[bz] then return jumpKnown(az, bz) end
   local key = az * 100000 + bz
   local v = knownMemo[key]
   if v then return v end
   v = zoneTravel(az, bz)
   for k in pairs(known) do
     if k ~= bz then
-      local via = math.min(zoneTravel(az, k), FLIGHT_CAP) + zoneTravel(k, bz)
+      local via = jumpKnown(az, k) + zoneTravel(k, bz)
       if via < v then v = via end
     end
   end

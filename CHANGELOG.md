@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.15
+- **Real flight times**: a flight was counted like the walk between the two zones, up to 25 minutes, while real
+  flights take 1 to 14 minutes. Flights are now timed by the distance between the flight masters, calibrated on 90
+  real flights (gryphon speed, path longer than the straight line, ~4 minutes to reach the flight master and leave
+  the one you land at). The route switches continent far less in the middle levels (a human warrior: 12 trips to
+  the other continent and back, now 1) and the whole route is 2-8% shorter.
+- Times to level checked against a real 1-60 run (a paladin, ~850 quests): the estimate matches level by level
+  within about 10% in every level band.
+- **Your own zones**: when the zones you picked run out of quests, the automatic widening now tries first the zones
+  of the recommended path for your level (all together) and the continents you picked, and keeps a zone it added
+  instead of hopping to a new one every few steps. Routes from a custom choice are 8-20% shorter (a human with only
+  Kalimdor zones: 124 h, now 100 h). The "+ zones" line lists only the added zones the route really uses.
+- With the automatic widening off, a route that ends before 60 now says so: "Your zones end here: add zones".
+- The share page no longer stores an empty line (a character that has recorded nothing yet): it says to play a bit
+  first.
+
 ## 1.0.14
 - **The setup wizard opens for a new character again**: it waited only 2 seconds after login, so the Escape that skips
   the intro movie closed it and marked it as done. Now it opens after the movie, and closing it with Escape no longer

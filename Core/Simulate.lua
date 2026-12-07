@@ -119,7 +119,7 @@ advance = function(st)
   local maxL = OFA.MAX_LEVEL or 60
   if ctx.level >= maxL or st.plans >= MAX_PLANS then st.planned = true; return false end
   local plan = OFA.ZonePicker.PlanAuto(ctx, STEPS_PER_PLAN, ctx.autoZones ~= false)
-  if ctx.autoZone then ctx.zones[ctx.autoZone] = true end
+  for _, z in ipairs(ctx.autoAdd or {}) do ctx.zones[z] = true end
   if plan.known then ctx.known = plan.known end
   if plan.dropped then ctx.dropped = plan.dropped end
   st.plans = st.plans + 1

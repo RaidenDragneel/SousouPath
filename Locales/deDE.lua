@@ -304,6 +304,7 @@ OFA.Locales.deDE = {
   ["Level %d  >  %d"] = "Stufe %d  >  %d",
   ["%s to go"] = "%s verbleibend",
   ["~%d min estimated"] = "~%d Min. geschätzt",
+  ["Your zones end here: add zones"] = "Deine Zonen enden hier: füge welche hinzu",
   [" log quests not in DB"] = " Questlog-Quests nicht in der Datenbank",
   ["%s  Level %d   %s%d stops  \194\183  %s|r"] = "%s  Stufe %d   %s%d Halte  \194\183  %s|r",
   ["No stops: pick your zones in the Zones tab."] = "Keine Halte: wähle deine Zonen im Reiter Zonen.",

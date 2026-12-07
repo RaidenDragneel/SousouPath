@@ -74,7 +74,7 @@ export default {
       for (const m of text.matchAll(LINE)) {
         seen++;
         const [, cid, ver, rep] = m;
-        if (!valid(rep)) continue;
+        if (rep === "" || !valid(rep)) continue;      // an empty line: nothing recorded yet
         const key = `r:${cid}`;
         const old = await env.SHARES.get(key, "json");
         if (old && old.v >= +ver) continue;
@@ -82,6 +82,7 @@ export default {
         kept++;
       }
       if (seen === 0) return html(PAGE("No SousouPath line found. Copy the line that starts with SP1: from the Share data window."), 400);
+      if (kept === 0 && [...text.matchAll(LINE)].every((m) => m[3] === "")) return html(PAGE("Nothing to share yet: play a bit with SousouPath first, then share again."));
       return html(PAGE(kept > 0 ? "Thanks for sharing! It goes into the next update for everyone."
         : "Received: nothing new compared with what you sent before. Thank you anyway!"));
     }

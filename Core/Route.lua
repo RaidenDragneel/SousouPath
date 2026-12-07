@@ -49,9 +49,11 @@ end
 function Rt.Store(st, sig)
   if not (SousouPathCharDB and st and st.steps) then return end
   if Rt.building and Rt.building.sim ~= st then Rt.building = nil end
-  local added = {}
+  -- zones added for you (automatic widening) that the route really goes to
+  local added, used = {}, {}
+  for _, r in ipairs(st.steps) do if r[3] then used[r[3]] = true end end
   for z in pairs(st.ctx.zones or {}) do
-    if not (st.chosen and st.chosen[z]) then added[#added + 1] = z end
+    if used[z] and not (st.chosen and st.chosen[z]) then added[#added + 1] = z end
   end
   table.sort(added)
   SousouPathCharDB.route = {

@@ -1,7 +1,7 @@
 -- Headless planner test (Lua 5.1). ROOT = addon folder.
 local OFA = {}
 local order = {
-  "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/XP.lua", "Data/Dungeons.lua", "Data/Services.lua",
+  "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/MapRects.lua", "Data/XP.lua", "Data/Dungeons.lua", "Data/Services.lua",
 }
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"

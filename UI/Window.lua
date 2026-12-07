@@ -661,6 +661,9 @@ local function refreshRoute(p)
   for _, z in ipairs(plan.added or {}) do if OFA.Zones[z] and #addedNames < 2 then addedNames[#addedNames + 1] = OFA.Zones[z].name end end
   if #addedNames > 0 then
     p.sum[3]:SetText(GOLDHEX .. "+ " .. table.concat(addedNames, ", ") .. ((#plan.added > 2) and string.format(" +%d", #plan.added - 2) or "") .. OFF)
+  elseif plan.fromRoute and not OFA.Route.building and (plan.routeTo or 60) < (OFA.MAX_LEVEL or 60) then
+    -- your zones run out before the last level (and the automatic widening is off): say so, and what to do
+    p.sum[3]:SetText("|cffff7060" .. Tr("Your zones end here: add zones") .. OFF)
   else
     p.sum[3]:SetText(ctx.unknown and ctx.unknown > 0 and (DIMHEX .. ctx.unknown .. Tr(" log quests not in DB") .. OFF) or "")
   end

@@ -1,7 +1,7 @@
 -- Full careers: any character, from level 1 to the cap, with the recommended zones.
 -- Checks consistency (faction, race, class, prerequisites, levels) and coverage (no stalls).
 local OFA = {}
-local order = { "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/XP.lua", "Data/Dungeons.lua", "Data/Services.lua" }
+local order = { "Core/Util.lua", "Core/Locale.lua", "Data/Zones.lua", "Data/MapRects.lua", "Data/XP.lua", "Data/Dungeons.lua", "Data/Services.lua" }
 for _, f in ipairs(DATA_FILES) do order[#order + 1] = "Data/" .. f end
 order[#order + 1] = "Data/Extra.lua"
 order[#order + 1] = "Data/Fixes.lua"
