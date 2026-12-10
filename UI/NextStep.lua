@@ -603,7 +603,11 @@ function UI.Refresh()
         local j = OFA.Router.Journey(pos.z, stop.z)
         -- a class teleport (mage, druid) when it beats the trip
         local tp, tpName = OFA.Router.TeleportFor(ctx, pos.z, stop.z)
-        if tp and tpName and (not j or tp < j.seconds) then
+        -- going there directly: on foot / by boat, or flying when both zones have a flight master
+        local direct = j and j.seconds or nil
+        local fly = OFA.Router.FlightTime and OFA.Router.FlightTime(pos.z, stop.z)
+        if fly and (not direct or fly < direct) then direct = fly end
+        if tp and tpName and (not direct or tp * 1.15 < direct) then
           y = put(y, { icon = "chevron", iconColor = { 0.55, 0.80, 1.00 }, size = 12,
             text = tpName .. Th.DIM .. Tr(", then to ") .. (zoneN and zoneN.name or "?") .. "|r",
             right = "~" .. hm(tp), rightColor = Th.dim, hl = false, target = { z = stop.z, x = stop.x, y = stop.y } })

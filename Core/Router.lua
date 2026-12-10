@@ -97,7 +97,9 @@ function R.SetLevel(lvl) speedMul = (lvl >= MOUNT_LEVEL) and MOUNT_MUL or 1; cur
 --   Darnassus / Thunder Bluff from level 30. Then from the capital as usual (its flight master is known).
 local MOONGLADE, druidHome = 493, nil
 local TP_CAST = 20                     -- seconds: cast (10 s) + loading screen
-local MOONGLADE_OUT = 240              -- seconds: Nighthaven -> the druid's capital (flight)
+local MOONGLADE_OUT = 600              -- seconds: Nighthaven -> the druid's capital (flight), when not measured
+local TP_MARGIN = 1.15                 -- a class teleport is taken only when clearly shorter than going there
+local ESCORT_SPEED, ESCORT_EXTRA, ESCORT_YD = 2.5, 120, 1200   -- escorts: NPC pace (yd/s), ambushes, unknown length
 local MAGE_TP = {
   A = { { 1519, 20, "Stormwind", 3561 }, { 1537, 20, "Ironforge", 3562 }, { 1657, 30, "Darnassus", 3565 } },
   H = { { 1637, 20, "Orgrimmar", 3567 }, { 1497, 20, "Undercity", 3563 }, { 1638, 30, "Thunder Bluff", 3566 } },
@@ -213,7 +215,7 @@ local function travel(a, b)
   end
   local t = zoneJump(a.z, b.z) / speedMul
   local tp = R.Teleport(a.z, b.z)
-  if tp and tp < t then t = tp end
+  if tp and tp * TP_MARGIN < t then t = tp end
   return t
 end
 R.travel = travel
@@ -255,7 +257,8 @@ function R.Teleport(az, bz)
     if bz == MOONGLADE then t = TP_CAST
     else
       local from = (az == MOONGLADE) and 0 or TP_CAST
-      t = from + MOONGLADE_OUT + (bz == druidHome and 0 or zoneJump(druidHome, bz) / speedMul)
+      local out = R.FlightTime and R.FlightTime(MOONGLADE, druidHome) or MOONGLADE_OUT
+      t = from + out + (bz == druidHome and 0 or zoneJump(druidHome, bz) / speedMul)
     end
     best, name = t, "moonglade"
     if az == MOONGLADE then name = nil end      -- already there: just the flight home
@@ -383,6 +386,22 @@ function R.Prepare()
       end
     end
     q.work = S.workSeconds(q)
+    -- an escort: you walk at the pace of the NPC (slow, with ambushes) from where it starts to where it goes,
+    -- e.g. Tooga in Tanaris, 2300 yards. Counted as such, it is taken only when it is worth that time.
+    local txt = q.txt and q.txt:lower() or ""
+    if txt:find("escort", 1, true) or txt:find("the way back", 1, true) or txt:find("safely through", 1, true) then
+      q.escort = true
+      local far = 0
+      local from = q.P
+      for _, o in ipairs(q.o or {}) do
+        if from and o.c and from.z == (q.oz or from.z) then
+          far = math.max(far, pdist(from, { z = from.z, x = o.c[1], y = o.c[2] }))
+        end
+      end
+      if from and q.F and q.F.z == from.z then far = math.max(far, pdist(from, q.F)) end
+      if far <= 0 or far >= 1e8 then far = ESCORT_YD end
+      q.work = q.work + ESCORT_EXTRA + far / ESCORT_SPEED
+    end
     for _, p in ipairs(q.pre or {}) do addFollow(p, id) end
     for _, p in ipairs(q.preAll or {}) do addFollow(p, id) end
     R.all[#R.all + 1] = q

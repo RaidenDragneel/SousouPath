@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.17
+- **Escort quests timed for real**: an escort was counted like a kill quest, so a long walk at the NPC's pace (Tooga
+  in Tanaris, 2300 yards) looked cheap and the route could send you there for that quest alone. Escorts now count
+  the walk at the NPC's speed with its ambushes, and are done when you are in their area anyway.
+- **Teleport: Moonglade only when it helps**: the flight from Moonglade to the druid's capital was counted as 4
+  minutes (about 10 in game), so the teleport could beat a direct flight (Feralas to Tanaris through Moonglade and
+  Thunder Bluff). It is now timed like every flight, and a class teleport is suggested only when clearly shorter
+  than flying there, in the route and in the box.
+
 ## 1.0.16
 - **New look "Grimoire"**, the same as the Fuck!I forget addon: obsidian with a hint of violet and burnished gold,
   a double gold frame with filigree corners, titles in Cinzel, the open tab in gold. Main window, setup wizard,
