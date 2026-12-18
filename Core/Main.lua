@@ -653,28 +653,6 @@ function OFA.ApplyDefaults()
       if type(v) == "table" then DB[k] = U.copy(v) else DB[k] = v end
     end
   end
-  -- 1.0.4: the automatic Blizzard map pin is off by default (the arrow guides you); turn it off once for everyone
-  if not DB.wpOff104 then
-    DB.wpOff104 = true
-    if DB.waypoint then
-      DB.waypoint = false
-      if C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
-    end
-  end
-  -- 1.0.7: the recommended paths are computed by the route builder (the old ones were written by hand). Once per
-  -- character that already had zones: zones reset to the new path, route rebuilt, wizard shown again to see it.
-  -- Box style, positions and the other options stay as they are.
-  local CDB = SousouPathCharDB
-  if not CDB.paths107 then
-    CDB.paths107 = true
-    if CDB.zones and (UnitLevel("player") or 1) < (OFA.MAX_LEVEL or 60) then
-      DB.zones = OFA.ZonePicker.Path(OFA.RaceID(), OFA.PlayerFaction, UnitLevel("player"))
-      CDB.route = nil
-      DB.wizardDone = nil
-      say(Tr("1.0.7: new recommended path (computed by the route builder): your zones were reset to it and the route is ")
-        .. Tr("rebuilt. The setup wizard opens so you can check it or change it."))
-    end
-  end
   if not DB.zones then
     local raceID = OFA.RaceID()
     DB.zones = OFA.ZonePicker.Path(raceID, OFA.PlayerFaction, UnitLevel("player"))

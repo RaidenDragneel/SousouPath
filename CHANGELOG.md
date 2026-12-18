@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Code cleanup: removed the one-time updates for players coming from 1.0.3 and 1.0.6 (map pin off, recommended
+  path reset), an unused compatibility hook, an unused texture (`Media/vfade.tga`) and an unused data file
+  (`tools/xp_by_level.json`).
+
 ## 1.0.17
 - **Escort quests timed for real**: an escort was counted like a kill quest, so a long walk at the NPC's pace (Tooga
   in Tanaris, 2300 yards) looked cheap and the route could send you there for that quest alone. Escorts now count

@@ -1009,26 +1009,12 @@ UnitName = oldUnitName; UnitCanAttack = nil; C_NamePlate = nil; GetCVar = oldGet
 STATE.mapID = 1429; STATE.x = 0.48; STATE.y = 0.42
 """)
 
-run("1.0.7: zones of the old hand-written path reset once per character", """
+run("a new character gets the recommended path", """
 local OFA = SousouPath
 STATE.level = 13
-SousouPathCharDB.paths107 = nil
-SousouPathCharDB.zones = { [40] = true, [44] = true }          -- old path: Westfall, Redridge
-SousouPathCharDB.route = { steps = {} }
-SousouPathCharDB.wizardDone = true
-OFA.ApplyDefaults()
-local z = SousouPathCharDB.zones
-assert(not (z[40] and not z[148]) and z[148], 'zones reset to the computed path (Darkshore in)')
-assert(SousouPathCharDB.route == nil and not SousouPathCharDB.wizardDone, 'route cleared, wizard shown again')
--- only once: a later change of zones stays
-SousouPathCharDB.zones = { [40] = true }
-SousouPathCharDB.wizardDone = true
-OFA.ApplyDefaults()
-assert(SousouPathCharDB.zones[40] and SousouPathCharDB.wizardDone, 'the reset happens only once')
--- a new character (no zones yet): nothing to reset, just the recommended path
 SousouPathCharDB = {}
 OFA.ApplyDefaults()
-assert(SousouPathCharDB.paths107 and next(SousouPathCharDB.zones), 'new character: recommended path')
+assert(next(SousouPathCharDB.zones), 'new character: recommended path')
 SousouPathCharDB.wizardDone = true
 STATE.level = 3
 """)

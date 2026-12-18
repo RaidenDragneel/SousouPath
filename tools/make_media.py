@@ -111,12 +111,6 @@ def skin_textures():
     ImageDraw.Draw(im).rounded_rectangle([18 * S, 18 * S, 46 * S, 46 * S], radius=8 * S, fill=W)
     im = im.filter(ImageFilter.GaussianBlur(7 * S))
     save_tga(down(im, 64, 64), "shadow.tga")
-    # vertical fade for the header (opaque at the top)
-    im = Image.new("RGBA", (8, 32), (0, 0, 0, 0))
-    for y in range(32):
-        for x in range(8):
-            im.putpixel((x, y), (255, 255, 255, int(255 * (1 - y / 31) ** 1.2)))
-    save_tga(im, "vfade.tga")
     # parchment (style B): dark warm grain, tinted in game
     import random
     rnd = random.Random(7)

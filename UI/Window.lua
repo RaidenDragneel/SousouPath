@@ -2,7 +2,6 @@ local ADDON, OFA = ...
 local Tr = OFA.T
 local W = {}
 OFA.Window = W
-OFA.Settings = { Toggle = function() W.Toggle("options") end }   -- compatibility
 
 local GOLD = { 0.878, 0.698, 0.353 }   -- Grimoire gold (UI/Theme.lua)
 local GOLDHEX, DIMHEX, WHITEHEX, OFF = "|cffd9ad40", "|cff9d9d9d", "|cffffffff", "|r"
